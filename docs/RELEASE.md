@@ -14,8 +14,8 @@ Windows 和 Android 从 1.1.0 起都提供「检查更新」。只有用户点�
 建立新分支，按 [构建说明](../BUILD.md) 从干净目录准备依赖。更新流程适用于项目管理员批准的正式版本。
 
 1. 同步修改 `site/release.json` 的 version 与 code 和 `android/AndroidManifest.xml` 的 versionName 与 versionCode。版本用三段数字，例如 1.2.0。安卓构建号必须递增。保留已发布的包名和验证公钥，修改它们会导致旧版无法接受更新。
-2. 构建 Windows 公开版以及 Android APK。用项目的原始签名身份签署 APK。签名材料单独保存在本机，禁止放到仓库、构建输出或发行附件。开发者自己的签名仅适合独立测试。
-3. 使用未启动、未安装可选组件的全新 Windows 构建目录打包。回归测试、个人练习和朗读组件的安装只在副本中完成。先运行 `python tools/check_course.py`。安装了 cryptography 的 Python 可运行 `python tools/check_updates.py`，无需联网或正式私钥。
+2. 构建 Windows 公开版以及 Android APK。用项目原始签名身份运行 `android/sign.ps1` 签署 APK。必须保留顺序读取校验，避免打包工具把 JAR 签名条目移回末尾。签名材料单独保存在本机，禁止放到仓库、构建输出或发行附件。开发者自己的签名仅适合独立测试。
+3. 使用未启动、未安装可选组件的全新 Windows 构建目录打包。回归测试、个人练习和朗读组件的安装只在副本中完成。先运行 `python tools/check_course.py`。安卓产物还要用 `python tools/check_apk.py android/stage/TingDu-Android.apk` 复核，并测试首次安装和保留资料的覆盖安装。安装了 cryptography 的 Python 可运行 `python tools/check_updates.py`，无需联网或正式私钥。
 4. 在仓库以外的新目录预放 `TingDu-1000.pdf`、`TingDu-1000-Audio.zip` 和 `TingDu-Guide.pdf`。Prepare 步骤可沿用 v1.0.0 的依赖基线，`tools/SHA256SUMS.txt` 只用于校验那一版。
 5. 准备 UTF-8 更新说明，每行一项，最多十行。设置 Android SDK 的 ANDROID_HOME，在 PowerShell 使用以下命令。可使用构建中自带的 Python。签名口令按提示输入，项目签名库别名默认为 listening。工具会核对 APK 的公开密钥、版本号和两端的页面文件。
 

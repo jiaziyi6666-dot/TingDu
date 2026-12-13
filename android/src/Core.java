@@ -1,6 +1,5 @@
 package study.tingdu.reader;
 import android.content.Context;
-import android.content.res.AssetFileDescriptor;
 import android.util.Base64;
 import android.util.Xml;
 import android.util.AtomicFile;
@@ -27,12 +26,13 @@ class Core{
  final Set<String> stopped=Collections.synchronizedSet(new HashSet<String>());
  final Sync sync;
  final Updates updates;
+ final CourseAudio courseAudio;
  static String ID="[0-9a-f]{32}",FILE="(?:(?:fast|slow)\\.(?:mp3|wav|mp4)|text\\.txt)";
  static final Charset utf=StandardCharsets.UTF_8;
  static final Pattern STATEKEY=Pattern.compile("(?:fav|done):(?:b(?:1000|[1-9]\\d{0,2})|u[0-9a-f]{32}-\\d{1,5})|(?:hide|pos):[0-9a-f]{32}|resume|prefs");
  static final Pattern RANGE=Pattern.compile("bytes=(\\d*)-(\\d*)");
  Core(Context ctx)throws Exception{
-  context=ctx;home=new File(ctx.getFilesDir(),"library");home.mkdirs();sync=new Sync(this);updates=new Updates(this);
+  context=ctx;courseAudio=new CourseAudio(ctx.getAssets());home=new File(ctx.getFilesDir(),"library");home.mkdirs();sync=new Sync(this);updates=new Updates(this);
   for(JSONObject m:items())if(active(m))save(m,"paused",m.optInt("progress"),"已保留上次的原文和成品，可以继续生成。");
   srv=new ServerSocket(0,24,InetAddress.getByName("127.0.0.1"));
   host="127.0.0.1:"+srv.getLocalPort();base="http://"+host+"/"+secret+"/";
@@ -52,7 +52,7 @@ class Core{
  File mediaFile(String path){String[] a=path.split("/");return new File(dir(a[1]),a[2]);}
  InputStream stream(String path)throws IOException{
   if(!mediaName(path))throw new IOException("未找到文件");
-  if(path.startsWith("sound/"))return context.getAssets().open("site/"+path);
+  if(path.startsWith("sound/"))return courseAudio.open(path);
   return new FileInputStream(mediaFile(path));
  }
  static String line(InputStream in)throws IOException{
@@ -222,7 +222,7 @@ class Core{
   }
  }
  static void headers(OutputStream out,String status,String type,long size,String extra)throws IOException{
-  out.write(("HTTP/1.1 "+status+"\r\nContent-Type: "+type+"\r\nContent-Length: "+size+"\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'\r\nConnection: close\r\n"+extra+"\r\n").getBytes(StandardCharsets.US_ASCII));
+  out.write(("HTTP/1.1 "+status+"\r\nContent-Type: "+type+"\r\nContent-Length: "+size+"\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: same-origin\r\nContent-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: android-webview-video-poster:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'\r\nConnection: close\r\n"+extra+"\r\n").getBytes(StandardCharsets.US_ASCII));
  }
  static void send(OutputStream out,String status,Object obj)throws IOException{
   byte[] data=obj.toString().getBytes(utf);
@@ -236,7 +236,19 @@ class Core{
     String l=line(in);if(l.length()==0)break;int j=l.indexOf(':');if(j>0)h.put(l.substring(0,j).toLowerCase(Locale.US),l.substring(j+1).trim());
    }
    String path=request[1].split("\\?")[0];
-   if(!host.equals(h.get("host"))||!path.startsWith("/"+secret+"/")||(h.containsKey("origin")&&!h.get("origin").equals("http://"+host))){send(out,"403 Forbidden","{}");return;}
+   if(!host.equals(h.get("host"))||!path.startsWith("/"+secret+"/")){
+     send(out,"403 Forbidden",new JSONObject().put("error","本机地址已失效，请重启应用。"));return;
+   }
+   // Some older WebViews report an opaque POST origin. A per-process header
+   // authenticates local API calls even when the provider reports "null".
+   boolean post="POST".equals(request[0]);
+   if(post&&!secret.equals(h.get("x-tingdu-session"))){
+     send(out,"403 Forbidden",new JSONObject().put("error","本地会话已失效，请重启应用。"));return;
+   }
+   String origin=h.get("origin");
+   if(origin!=null&&!("http://"+host).equals(origin)&&!(post&&"null".equals(origin))){
+     send(out,"403 Forbidden",new JSONObject().put("error","无法识别本机请求来源。"));return;
+   }
    path=path.substring(secret.length()+2);if(path.isEmpty())path="index.html";
    if(request[0].equals("POST")&&path.startsWith("api/")){
     try{
@@ -247,7 +259,7 @@ class Core{
     return;
    }
    if(!mediaName(path)&&!path.matches("index\\.html|ui\\.js|style\\.css|course\\.json|logo\\.svg")){send(out,"404 Not Found","{}");return;}
-   try(InputStream file=path.startsWith("files/")?stream(path):context.getAssets().open("site/"+path)){
+   try(InputStream file=mediaName(path)?stream(path):context.getAssets().open("site/"+path)){
     long total=path.startsWith("files/")?mediaFile(path).length():file.available();
     long start=0,end=total-1;String status="200 OK",extra="Accept-Ranges: bytes\r\n";
     if(h.containsKey("range")){

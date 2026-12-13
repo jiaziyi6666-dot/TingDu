@@ -30,7 +30,7 @@ try {
     Confirm-BuildResult 'assets'
     & "$bt\zipalign.exe" -f -P 16 4 stage/unsigned.apk stage/aligned.apk
     Confirm-BuildResult 'alignment'
-    Write-Output 'Unsigned build ready in android/stage/aligned.apk. Sign it with your own development key.'
+    Write-Output 'Unsigned APK ready. Use android/sign.ps1 for stream-compatible signatures with your development key.'
 } finally {
     Pop-Location
 }

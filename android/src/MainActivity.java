@@ -13,6 +13,7 @@ import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
  WebView web;
+ BasicPlayer basic;
  static volatile Core app;
  ValueCallback<Uri[]> filePicker;
  String savePath;
@@ -21,7 +22,10 @@ public class MainActivity extends Activity {
   super.onCreate(saved);
   try{
    if(app==null)app=new Core(getApplicationContext());
-   web=new WebView(this);
+   app.updates.attach(this);
+   if(needsBasicProvider()){openBasic();return;}
+   try{web=new WebView(this);}
+   catch(RuntimeException|LinkageError e){openBasic();return;}
    getWindow().setStatusBarColor(Color.WHITE);
    getWindow().setNavigationBarColor(Color.WHITE);
    getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
@@ -30,12 +34,15 @@ public class MainActivity extends Activity {
    }
    setContentView(web);
    base=app.base;
-   app.updates.attach(this);
    WebSettings prefs=web.getSettings();
    prefs.setJavaScriptEnabled(true);prefs.setAllowFileAccess(false);prefs.setAllowContentAccess(false);
    prefs.setDomStorageEnabled(true);prefs.setMediaPlaybackRequiresUserGesture(false);
    prefs.setCacheMode(WebSettings.LOAD_NO_CACHE);prefs.setTextZoom(100);
    web.setWebViewClient(new WebViewClient(){
+     @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){
+       if(v==web&&!isFinishing()&&!isDestroyed())openBasic();
+       return true;
+     }
      @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return !r.getUrl().toString().startsWith(base);}
      @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){
         if(r.getUrl().toString().startsWith(base)||"blob".equals(r.getUrl().getScheme()))return null;
@@ -57,8 +64,42 @@ public class MainActivity extends Activity {
    });
    web.addJavascriptInterface(new Saver(),"FlowHost");
    web.loadUrl(base);
+   // Older providers may start but reject a web feature. Do not strand users on a blank screen.
+   web.postDelayed(()->{
+     if(web!=null&&!isFinishing()&&!isDestroyed())web.evaluateJavascript(
+       "!!document.getElementById('main')&&!document.getElementById('main').hidden",
+       ok->{if(!"true".equals(ok)&&web!=null&&!isFinishing()&&!isDestroyed())openBasic();});
+   },15000);
    web.postDelayed(new Runnable(){public void run(){if(web!=null){web.setKeepScreenOn(app.busy()||app.sync.busy()||app.updates.busy());web.postDelayed(this,1800);}}},1200);
   }catch(Exception e){TextView tv=new TextView(this);tv.setText("打开失败，请检查可用空间，重启应用后再试。"+e.getMessage());tv.setPadding(32,60,32,32);setContentView(tv);}
+ }
+ // WebView 124.0.6367 on the Android 15 16 KB image can crash natively in
+ // MemoryInfra after a successful load. Avoid initializing that provider.
+ boolean needsBasicProvider(){
+   if(Build.VERSION.SDK_INT!=35 || android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE)!=16384)return false;
+   try{
+    android.content.pm.PackageInfo provider=WebView.getCurrentWebViewPackage();
+    return provider==null || provider.versionName==null || provider.versionName.startsWith("124.0.6367.");
+   }catch(RuntimeException | LinkageError e){return true;}
+ }
+ private void openBasic(){
+   if(basic!=null)return;
+   if(web!=null){
+     WebView previous=web;web=null;
+     if(previous.getParent() instanceof ViewGroup)((ViewGroup)previous.getParent()).removeView(previous);
+     previous.destroy();
+   }
+   try{
+    basic=new BasicPlayer(this,app);
+    getWindow().getDecorView().postDelayed(new Runnable(){public void run(){
+      if(basic!=null&&!isDestroyed()){
+       getWindow().getDecorView().setKeepScreenOn(app.busy()||app.sync.busy()||app.updates.busy());
+       getWindow().getDecorView().postDelayed(this,1800);
+      }
+    }},1000);
+   }catch(Exception | LinkageError err){
+    TextView t=new TextView(this);t.setText("请检查可用空间，并更新或启用系统 WebView 后再试。");t.setPadding(30,80,30,30);setContentView(t);
+   }
  }
  public class Saver {
    @JavascriptInterface public void save(String path,String name){
@@ -88,10 +129,10 @@ public class MainActivity extends Activity {
  }
  @Override public void onBackPressed(){
    if(web!=null)web.evaluateJavascript("typeof flowBack === 'function' && flowBack()",ret->{if(!"true".equals(ret))moveTaskToBack(true);});
-   else super.onBackPressed();
+   else if(basic==null||!basic.back())super.onBackPressed();
  }
  @Override protected void onResume(){
    super.onResume();if(app!=null)app.updates.onResume(this);
  }
- @Override protected void onDestroy(){if(web!=null){web.removeJavascriptInterface("FlowHost");web.destroy();web=null;}super.onDestroy();}
+ @Override protected void onDestroy(){if(basic!=null){basic.destroy();basic=null;}if(web!=null){web.removeJavascriptInterface("FlowHost");web.destroy();web=null;}super.onDestroy();}
 }
