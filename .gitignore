@@ -65,6 +65,13 @@ Thumbs.db
 /android/config/
 /android/.gradle/
 /android/build/
+/android/libs/
+/android/models/
+/android/cmu
+/android/onnx8
+/site/sound/
+/model/
+*.whl
 *.apk
 *.aab
 *.apks
