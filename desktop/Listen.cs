@@ -68,6 +68,7 @@ namespace ReadAlong {
     Directory.CreateDirectory(fileRoot);
     var psi=new ProcessStartInfo(Path.Combine(Launch.Engine,"runtime","python.exe"),"-X utf8 -u -B app/server.py --pipe");
     psi.WorkingDirectory=Launch.Engine;psi.EnvironmentVariables["FLOW_DATA"]=fileRoot;
+    psi.EnvironmentVariables["TINGDU_PARENT_PID"]=Process.GetCurrentProcess().Id.ToString();
     psi.CreateNoWindow=true;psi.UseShellExecute=false;psi.RedirectStandardInput=true;psi.RedirectStandardOutput=true;psi.RedirectStandardError=true;
     psi.StandardOutputEncoding=Encoding.UTF8;psi.StandardErrorEncoding=Encoding.UTF8;
     proc=Process.Start(psi);
@@ -95,12 +96,22 @@ namespace ReadAlong {
        }
     };
     w.Navigate(address);inited=true;
+    WatchInstaller();
     if(Launch.Self){
      await Task.Delay(3800);
      var answer=await w.ExecuteScriptAsync("JSON.stringify([document.getElementById('main').hidden, course.rows.length,document.getElementById('english').textContent,platform])");
      File.WriteAllText(Launch.Info,answer,Encoding.UTF8);allowClose=true;Close();
     }
    }catch(Exception ex){Launch.Fail(ex);allowClose=true;Close();}
+  }
+  async void WatchInstaller(){
+   try{
+    while(!IsDisposed&&proc!=null){
+     string line=await proc.StandardOutput.ReadLineAsync();
+     if(line==null)return;
+     if(line=="TINGDU_UPDATE_EXIT"){allowClose=true;Close();return;}
+    }
+   }catch(ObjectDisposedException){}catch(IOException){}catch(InvalidOperationException){}
   }
   async void OnQuit(object s,FormClosingEventArgs e){
    if(allowClose||!inited)return;

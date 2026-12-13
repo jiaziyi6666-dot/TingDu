@@ -26,12 +26,13 @@ class Core{
  final Set<String> pending=Collections.synchronizedSet(new HashSet<String>());
  final Set<String> stopped=Collections.synchronizedSet(new HashSet<String>());
  final Sync sync;
+ final Updates updates;
  static String ID="[0-9a-f]{32}",FILE="(?:(?:fast|slow)\\.(?:mp3|wav|mp4)|text\\.txt)";
  static final Charset utf=StandardCharsets.UTF_8;
  static final Pattern STATEKEY=Pattern.compile("(?:fav|done):(?:b(?:1000|[1-9]\\d{0,2})|u[0-9a-f]{32}-\\d{1,5})|(?:hide|pos):[0-9a-f]{32}|resume|prefs");
  static final Pattern RANGE=Pattern.compile("bytes=(\\d*)-(\\d*)");
  Core(Context ctx)throws Exception{
-  context=ctx;home=new File(ctx.getFilesDir(),"library");home.mkdirs();sync=new Sync(this);
+  context=ctx;home=new File(ctx.getFilesDir(),"library");home.mkdirs();sync=new Sync(this);updates=new Updates(this);
   for(JSONObject m:items())if(active(m))save(m,"paused",m.optInt("progress"),"已保留上次的原文和成品，可以继续生成。");
   srv=new ServerSocket(0,24,InetAddress.getByName("127.0.0.1"));
   host="127.0.0.1:"+srv.getLocalPort();base="http://"+host+"/"+secret+"/";
@@ -208,6 +209,7 @@ class Core{
   File draft=new File(home,"draft.json");
   switch(act){
    case "ping":return new JSONObject();
+   case "update":return updates.action(p.optString("action","status"));
    case "boot":return new JSONObject().put("platform","android").put("draft",from(draft)).put("history",list()).put("state",state(null));
    case "state":return new JSONObject().put("state",state(p));
    case "draft":atomic(draft,p.toString());return new JSONObject();

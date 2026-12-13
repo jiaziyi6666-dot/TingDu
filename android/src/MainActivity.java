@@ -30,6 +30,7 @@ public class MainActivity extends Activity {
    }
    setContentView(web);
    base=app.base;
+   app.updates.attach(this);
    WebSettings prefs=web.getSettings();
    prefs.setJavaScriptEnabled(true);prefs.setAllowFileAccess(false);prefs.setAllowContentAccess(false);
    prefs.setDomStorageEnabled(true);prefs.setMediaPlaybackRequiresUserGesture(false);
@@ -56,7 +57,7 @@ public class MainActivity extends Activity {
    });
    web.addJavascriptInterface(new Saver(),"FlowHost");
    web.loadUrl(base);
-   web.postDelayed(new Runnable(){public void run(){if(web!=null){web.setKeepScreenOn(app.busy()||app.sync.busy());web.postDelayed(this,1800);}}},1200);
+   web.postDelayed(new Runnable(){public void run(){if(web!=null){web.setKeepScreenOn(app.busy()||app.sync.busy()||app.updates.busy());web.postDelayed(this,1800);}}},1200);
   }catch(Exception e){TextView tv=new TextView(this);tv.setText("打开失败，请检查可用空间，重启应用后再试。"+e.getMessage());tv.setPadding(32,60,32,32);setContentView(tv);}
  }
  public class Saver {
@@ -88,6 +89,9 @@ public class MainActivity extends Activity {
  @Override public void onBackPressed(){
    if(web!=null)web.evaluateJavascript("typeof flowBack === 'function' && flowBack()",ret->{if(!"true".equals(ret))moveTaskToBack(true);});
    else super.onBackPressed();
+ }
+ @Override protected void onResume(){
+   super.onResume();if(app!=null)app.updates.onResume(this);
  }
  @Override protected void onDestroy(){if(web!=null){web.removeJavascriptInterface("FlowHost");web.destroy();web=null;}super.onDestroy();}
 }

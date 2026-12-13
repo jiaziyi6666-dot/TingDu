@@ -11,6 +11,7 @@ add:'M12 3v18M3 12h18',
 back:'M21 12H3m8-8-8 8 8 8',
 edit:'M13 5H5a2 2 0 0 0-2 2v12q0 2 2 2h12q2 0 2-2v-7M9 12 19 2l3 3-10 10-4 1Z',
 headset:'M3 13v-2a9 9 0 0 1 18 0v2M3 13a2 2 0 0 1 2-2h2v9H5a2 2 0 0 1-2-2zM21 13a2 2 0 0 0-2-2h-2v9h2a2 2 0 0 0 2-2z',
+upgrade:'M12 16V4m-5 5 5-5 5 5M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2',
 sync:'M21 10A9 9 0 0 0 5 6L3 9m0-6v6h6M3 14a9 9 0 0 0 16 4l2-3m0 6v-6h-6',
 x:'m6 6 12 12M6 18 18 6',
 help:'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0M9 9a3 3 0 1 1 5.1 2.2c-1 .9-2.1 1-2.1 3M12 17.5h.01',
@@ -603,3 +604,92 @@ $('sync').onclick=async()=>{
 };
 $('modal').addEventListener('close',()=>{clearTimeout(pairTimer);if(isPair){isPair=false;api('pairStop').catch(()=>{})}});
 
+
+// Updates are opt-in. Only a button press starts a request to the release service.
+let updateTimer=0, updateOpen=false, updateTicket=0, updateLast='';
+const activeUpdates=['checking','downloading','preparing','cancelling'];
+const mb=n=>(n<1048576?Math.ceil(n/1024)+' KB':(n/1048576).toFixed(1)+' MB');
+function showUpdate(d){
+ const v=d.status,phone=platform==='android';
+ const label={idle:'检查新版本',checking:'正在检查更新…',current:'已是最新正式版',available:'有新版本可用',
+    downloading:'正在下载更新',ready:'下载和校验已完成',preparing:'正在准备安装…',
+    permission:'允许安装更新',installing:phone?'请在系统窗口确认安装':'正在重启听读…',
+    cancelling:'正在暂停…',failed:'暂时无法更新'}[v]||'检查新版本';
+ const ver=esc(d.current||''),target=esc(d.latest||'');
+ const btn=(op,name,css='primary')=>'<button class="'+css+'" data-update="'+op+'">'+name+'</button>';
+ let info='',actions='',details='';
+ if(v==='current'){
+   info='你已安装听读 '+ver+'。有新的正式版时，可以在这里下载。';
+   actions=btn('check','重新检查','outline')+btn('close','完成');
+ }
+ if(v==='checking'||v==='idle')info='正在读取 GitHub 正式版清单，练习内容和个人记录不会上传。';
+ if(v==='available'){
+   info=d.message||'';
+   details='<ul class="update-notes">'+(d.notes||[]).map(s=>'<li>'+esc(s)+'</li>').join('')+'</ul>';
+   const kind=phone?'安卓安装包':d.small?'轻量更新包':'Windows 完整包';
+   actions=btn('close','稍后再说','outline')+btn('download','下载'+kind+' · '+mb(d.size));
+ }
+ if(v==='downloading'){
+   const percent=Math.min(100,Math.floor(100*(d.received||0)/Math.max(1,d.size)));
+   info=percent===100?'正在核对文件大小和 SHA-256 校验值…':'中断后可继续下载。下载完成后由你确认安装。';
+   details='<div class="row between"><b id="upBytes"></b><b id="upPercent"></b></div><div class="meter"><div id="upBar"></div></div>';
+ }
+ if(v==='cancelling')info='正在等待当前网络请求结束。';
+ if(v==='ready'||v==='permission'||(v==='installing'&&phone)){
+   info=v==='permission'?'请打开安卓系统的“允许来自此来源的应用”权限，再返回听读。':phone?'安装时请确认系统提示，保留现有应用和练习数据。':'将自动退出，安装并重新打开听读。保留“我的练习”和已装朗读组件，并在安装目录保存上一版备份。';
+   if(d.message)info=d.message;
+   actions=btn('close','稍后安装','outline')+btn('install',phone?(v==='permission'?'打开系统设置':'安装新版'):'安装并重启');
+ }
+ if(v==='preparing'||(v==='installing'&&!phone)){
+   info=phone?'正在验证安装包的签名和版本。':'请等待新版打开。若使用浏览器模式，请在重启后关闭旧标签页。';
+ }
+ if(v==='failed'){
+   info=d.message||'网络连接失败。离线练习不受影响。';
+   actions=btn('close','关闭','outline')+btn(d.retry||'check',d.retry==='download'?'继续下载':d.retry==='install'?'重试安装':'重新检查');
+ }
+ if(v==='downloading'||v==='checking')actions=btn('cancel',v==='checking'?'取消检查':'暂停下载','outline');
+ const signature=[v,d.message,d.latest,d.small,d.retry,v==='downloading'&&d.received===d.size].join('|');
+ if(signature!==updateLast){
+  const head='<div class="release-top"><img src="logo.svg" alt=""><div><b>听读 · '+(phone?'Android':'Windows')+'</b><small>当前版本 '+ver+(target&&target!==ver&&v!=='current'?'　→　'+target:'')+'</small></div></div>';
+  popup('软件更新',head+'<h3 class="release-title" role="status">'+label+'</h3>'+(info?'<p class="update-desc">'+esc(info)+'</p>':'')+details+'<div class="row update-actions">'+actions+'</div><small class="release-credit">GitHub Releases　/　jiaziyi6666-dot · TingDu</small>');
+  updateLast=signature;
+ }
+ if(v==='downloading'&&$('upBar')){
+  const percent=Math.min(100,Math.floor(100*(d.received||0)/Math.max(1,d.size)));
+  $('upBar').style.width=percent+'%';$('upBytes').textContent=mb(d.received||0)+' / '+mb(d.size);$('upPercent').textContent=percent+'%';
+ }
+}
+async function releaseAction(action){
+ const ticket=++updateTicket;
+ clearTimeout(updateTimer);
+ try{
+  if(action==='install'){
+   if(records.some(inProgress))throw Error('请在朗读或视频生成结束后安装。');
+   stop();if(tab==='reader'){currentPlayer().pause();savePosition()}
+   await flushDraft();await writes;
+   if(dirty)throw Error('草稿尚未保存，暂时不能安装。');
+  }
+  const d=await api('update',{action});
+  if(ticket!==updateTicket||!updateOpen)return;
+  if(action==='open'&&['current','idle','failed'].includes(d.status))return releaseAction('check');
+  showUpdate(d);
+  if(activeUpdates.includes(d.status)||platform==='android'&&['installing','permission'].includes(d.status))
+    updateTimer=setTimeout(()=>releaseAction('status'),d.status==='downloading'?450:800)
+ }catch(e){
+    if(ticket!==updateTicket||!updateOpen)return;
+    if(action==='install'){popup('安装提示','<p>'+esc(e.message)+'</p><button class="outline" data-update="status">返回</button>');updateLast='';return}
+    popup('软件更新','<p>无法取得更新状态，请重新打开听读后再试。</p><button class="outline" data-update="close">关闭</button>');
+ }
+}
+$('upgrade').onclick=()=>{
+ updateOpen=true;updateLast='';
+ popup('软件更新','<p>正在读取当前版本…</p>');releaseAction('open')
+};
+$('modalBody').addEventListener('click',e=>{
+ const el=e.target.closest('[data-update]');
+ if(!el||!updateOpen)return;
+ const op=el.dataset.update;
+ if(op==='close'){$('modal').close();return}
+ el.disabled=true;updateLast='';releaseAction(op)
+});
+$('modal').addEventListener('close',()=>{clearTimeout(updateTimer);updateOpen=false;++updateTicket});
