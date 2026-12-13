@@ -204,3 +204,21 @@ dialog{padding:18px}#modalBody p{font-size:14px}
 #items .itemStar,.item .pick {touch-action:manipulation}
 #stageStatus{font-size:14px}
 @media(max-width:740px){#unit{max-width:41vw}#liveText p{font-size:23px} #groups{overscroll-behavior:contain}}
+
+.utilities #upgrade{color:var(--teal);background:#edf7f3}
+.utilities #upgrade span{display:inline}
+.release-top{display:flex;align-items:center;gap:14px;margin:17px 0 22px;padding:16px;border-radius:12px;background:#eef7f3}
+.release-top img{width:44px;height:44px}
+.release-top small,.release-credit{display:block;margin-top:4px}
+.release-title{font-size:18px}
+.update-notes{padding:0 0 0 23px;margin:13px 0;font-size:15px;line-height:1.8}
+.update-desc{color:var(--dim)}
+#modalBody .update-actions{justify-content:flex-end;margin-top:22px}
+.release-credit{margin-top:18px;font-size:12px;text-align:center}
+@media(max-width:990px) and (min-width:741px){.utilities #upgrade span{display:none}}
+@media(max-width:520px){
+ .brand small{display:block;letter-spacing:0;margin-left:0;font-size:11px}
+ .utilities #upgrade{font-size:13px;padding:0 9px;gap:4px}
+ .update-actions button{flex:1 0 auto;min-height:45px;padding:0 10px;font-size:14px}
+}
+@media(max-width:360px){.utilities #upgrade i{display:none}.utilities button{padding:0 6px}.brand img{width:32px;height:32px}}

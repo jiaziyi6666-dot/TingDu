@@ -5,6 +5,8 @@ from http.server import ThreadingHTTPServer,BaseHTTPRequestHandler
 from store import *
 os.chdir(ROOT)
 import produce
+import updater
+updates = updater.Updates()
 TOKEN=secrets.token_hex(20)
 SITE=ROOT/'site'
 PREFIX='/'+TOKEN+'/'
@@ -47,7 +49,13 @@ class Handler(BaseHTTPRequestHandler):
             if n<0 or n>24000000:return self.ret({'error':'文件过大。'},413)
             data=json.loads(self.rfile.read(n))
             act=r[4:]
-            if act=='boot':result=bootstrap()
+            if act=='update':
+                op=data.get('action','status')
+                if op=='install' and (produce.info() or getattr(sys.modules.get('pairing'),'wifi',None)):
+                    raise ValueError('请等待生成或设备同步完成，再安装更新。')
+                result=updates.action(op,updates.dispatch)
+            elif act=='boot':result=bootstrap()
+            elif updates.dispatched:raise ValueError('软件正在重启，请稍候。')
             elif act=='ping':result={'ok':True}
             elif act=='list':result=[summary(v) for v in items()]
             elif act=='item':
@@ -55,13 +63,20 @@ class Handler(BaseHTTPRequestHandler):
             elif act=='state':result={'state':merge(data)}
             elif act=='draft':result=draft(data)
             elif act=='parse':result=parse_file(data)
-            elif act=='create':result=produce.submit(data)
+            elif act=='create':
+                with GUARD:
+                    if updates.dispatched or updates.state["status"]=="preparing":
+                        raise ValueError('正在安装新版，请稍后生成。')
+                    result=produce.submit(data)
             elif act=='cancel':result=produce.cancel(data['id'])
             elif act=='folder':
                 os.startfile(str(directory(data['id']) if data.get('id') else HOME));result={'ok':True}
             elif act.startswith('pair'):
                 import pairing
-                result=pairing.action(act,data)
+                with GUARD:
+                    if act=='pairStart' and (updates.dispatched or updates.state["status"]=="preparing"):
+                        raise ValueError('正在安装新版，请稍后同步。')
+                    result=pairing.action(act,data)
             else:return self.ret({'error':'未知操作。'},404)
             self.ret(result)
         except Exception as e:self.ret({'error':str(e)[:180] or '操作没有完成。'},400)
@@ -107,6 +122,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def run():
     srv=Local(('127.0.0.1',0),Handler)
+    updates.shutdown=srv.shutdown
     srv.address='127.0.0.1:'+str(srv.server_port)
     url='http://'+srv.address+PREFIX
     if os.environ.get('FLOW_DEBUG'):
@@ -132,7 +148,7 @@ def run():
     if not control:
         def idle():
             while not produce.halt.wait(10):
-                if time.monotonic()-HEART>420 and not produce.info():srv.shutdown();return
+                if time.monotonic()-HEART>420 and not produce.info() and not updates.active:srv.shutdown();return
         threading.Thread(target=idle,daemon=True).start()
     try:srv.serve_forever(poll_interval=.4)
     finally:

@@ -40,6 +40,16 @@ python tools/prepare.py --android "D:\Downloads\TingDu-Android.apk"
 
 输出 `android/stage/aligned.apk` 已对齐、未签名。测试者请用自己的开发密钥签名，在测试设备上验证。调试签名与项目正式签名不同，不要在存有重要练习数据的设备上卸载正式版做测试。
 
+## 更新测试与发布
+
+参阅 [正式版发布](docs/RELEASE.md)。使用构建中的 Python 可以离线运行以下测试。
+
+```powershell
+& ".\build\听读-Windows\appdata\runtime\python.exe" -B -X utf8 tools/check_updates.py
+```
+
+测试使用临时密钥与本地文件，包括版本顺序、签名校验、下载续传、静态资源变化、更新文件边界及安装回滚。构建脚本中的 v1.0.0 是固定的依赖来源，不会随 Latest 改变。
+
 ## 代码地图
 
 | 路径 | 用途 |
