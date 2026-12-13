@@ -38,7 +38,14 @@ python tools/prepare.py --android "D:\Downloads\TingDu-Android.apk"
 
 如果已下载 [ONNX Runtime Android AAR](https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.22.0/onnxruntime-android-1.22.0.aar)，可以给准备命令增加 `--aar "D:\Downloads\onnxruntime-android-1.22.0.aar"`。脚本会验证 APK 和 AAR 的哈希。
 
-输出 `android/stage/aligned.apk` 已对齐、未签名。测试者请用自己的开发密钥签名，在测试设备上验证。调试签名与项目正式签名不同，不要在存有重要练习数据的设备上卸载正式版做测试。
+执行上述步骤后，请使用专门的开发签名库，在 PowerShell 7 里运行下列命令，修改路径和别名为实际值。签名脚本读取 `android/stage/unsigned.apk`，将 JAR 签名清单和证书放在归档开头，完成 ZIP 对齐后由 Android Build Tools 35.0.0 的 apksig 生成 v2、v3 签名块，随后执行兼容性验证。
+
+```powershell
+./android/sign.ps1 -Keystore "D:\Signing\developer.jks" -Alias developer
+python tools/check_apk.py android/stage/TingDu-Android.apk
+```
+
+生成的 `android/stage/TingDu-Android.apk` 为四种 ABI 共用的完整包。检查脚本会核验顺序读取、签名、ELF 对齐和音频索引。使用 `--min-sdk-version 21` 仅在验签时触发 v1 检查，实际最低系统仍是 Android 8.0。测试者请用自己的开发密钥签名，在测试设备上验证。调试签名与项目正式签名不同，不要在存有重要练习数据的设备上卸载正式版做测试。
 
 ## 更新测试与发布
 
@@ -59,7 +66,8 @@ python tools/prepare.py --android "D:\Downloads\TingDu-Android.apk"
 | `app/` | 桌面本地服务、存储、配对、语音与视频生成 |
 | `desktop/` | Windows 启动器、图标和可选组件安装脚本 |
 | `android/src/` | Android 界面桥接、数据、语音、视频和同步 |
-| `android/bundle.py` | 打包 Android 资源和原生库 |
+| `android/bundle.py`、`CourseAudio.java` | 将 2000 个 MP3 按顺序存入一个可定位的资源，用索引读取原始字节 |
+| `tools/SignApk.java`、`tools/check_apk.py` | 使用 SDK 签名引擎排列签名文件、验签和检查四种架构 |
 | `modelbuild.py`、`androidmodel.py`、`dictionary.py` | 原始模型转换和词典生成过程，保留用于核对来源，日常构建无需运行 |
 
 原始转换脚本依赖制作环境中的上游文件。日常开发应使用已校验的发行版资源。准备脚本会更新输出目录和预制音频，个人作品应另行保管。分发新版本时从干净副本开始，不要直接打包已使用过的目录。

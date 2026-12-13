@@ -16,6 +16,8 @@ import zipfile
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'app'))
 import updater
+sys.path.insert(0,str(ROOT/'tools'))
+from check_apk import verify_apk
 
 def require(ok,reason):
     if not ok:raise ValueError(reason)
@@ -52,6 +54,7 @@ def pack(args):
     output=args.output.resolve()
     output.mkdir(parents=True,exist_ok=True)
     apk=args.apk.resolve()
+    verify_apk(apk)
     cfg=updater.CONFIG
     root=ET.parse(ROOT/'android/AndroidManifest.xml').getroot()
     key='{http://schemas.android.com/apk/res/android}'

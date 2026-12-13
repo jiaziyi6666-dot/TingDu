@@ -72,7 +72,7 @@ def android(path, aar):
             unpack(z,"assets/model/"+name,d/"models"/name)
     with ZipFile(aar) as z:
         for name in z.namelist():
-            if name=="classes.jar" or re.fullmatch(r"jni/(?:arm64-v8a|x86_64)/[^/]+\.so",name):
+            if name=="classes.jar" or re.fullmatch(r"jni/(?:arm64-v8a|armeabi-v7a|x86_64|x86)/[^/]+\.so",name):
                 unpack(z,name,d/"libs/ort"/name)
     print("Android 资源已就绪。接下来运行 android/build.ps1。")
 

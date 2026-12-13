@@ -1,7 +1,7 @@
 'use strict';
 const $=i=>document.getElementById(i), $$=s=>Array.from(document.querySelectorAll(s));
 const pad=(n,l=3)=>String(n).padStart(l,'0'), time=x=>pad(Math.floor(x/60),2)+':'+pad(Math.floor(x)%60,2);
-const esc=t=>String(t??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const esc=t=>String(t==null?'':t).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const style=(node,state,cl='active')=>{node.classList.toggle(cl,state);node.setAttribute('aria-pressed',String(state))};
 const icons={
@@ -34,20 +34,20 @@ function toast(msg){clearTimeout(toastHandle);$('toast').textContent=msg;$('toas
 function popup(title,s){$('modalTitle').textContent=title;$('modalBody').innerHTML=s;if(!$('modal').open)$('modal').showModal();$('modal').scrollTop=0}
 $('close').onclick=()=>$('modal').close();
 async function api(act,data={}){
- let res=await fetch('api/'+act,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+ let res=await fetch('api/'+act,{method:'POST',headers:{'Content-Type':'application/json','X-TingDu-Session':location.pathname.split('/')[1]},body:JSON.stringify(data)});
  let result=await res.json();
  if(!res.ok||result.error)throw Error(result.error||'请求失败，请重新打开软件。');
  return result;
 }
-window.addEventListener('unhandledrejection',e=>{toast(e.reason?.message||'操作未完成，请重试');console.error(e.reason)});
+window.addEventListener('unhandledrejection',e=>{toast((e.reason&&e.reason.message)||'操作未完成，请重试');console.error(e.reason)});
 let platform='windows',course,records=[],state={},tab='',current='b1',scope=1,query='',favFilter='all',shown=65,queue=[],entries=new Map(),revealed=false;
 let detail=null,readVoice='fast',partIndex=0,inVideo=false,repeatPart=false,archived=false;
 const voiceName={fast:'快女声',slow:'慢男声'};
-const val=(k,d=false)=>state[k]?.[1]??d;
+const val=(k,d=false)=>state[k]&&state[k][1]!=null?state[k][1]:d;
 const isfav=id=>!!val('fav:'+id),isdone=id=>!!val('done:'+id);
 let writes=Promise.resolve();
 function put(key,value){
- const ver=Math.max(Date.now(),(state[key]?.[0]||0)+1);
+ const ver=Math.max(Date.now(),((state[key]||[])[0]||0)+1);
  let pair=state[key]=[ver,value];
  writes=writes.then(()=>api('state',{[key]:pair})).catch(e=>toast('本地保存失败，请重试。'+e.message));
  return writes;
@@ -81,7 +81,7 @@ function marked(e){
 }
 function pickMenu(){
  if(tab==='favs')return [['all','全部收藏'],['todo','还没掌握'],['done','已经掌握'],['book','内置例句'],['user','我的作品']].map(([key,name])=>({key,name,count:favEntries().filter(e=>favMatch(e,key)).length}));
- return [{key:0,name:'全部 1000 句'},...course.groups.map(([name],j)=>({key:j+1,name,header:course.sections.find(g=>g[1]===j+1)?.[0],complete:course.rows.slice(25*j,25*j+25).every((r,x)=>isdone('b'+(25*j+x+1)))}))]
+ return [{key:0,name:'全部 1000 句'},...course.groups.map(([name],j)=>({key:j+1,name,header:(course.sections.find(g=>g[1]===j+1)||[])[0],complete:course.rows.slice(25*j,25*j+25).every((r,x)=>isdone('b'+(25*j+x+1)))}))]
 }
 function drawMenu(){
  const fav=tab==='favs',opts=pickMenu(),active=fav?favFilter:(query?0:scope),total=fav?favEntries().length:1000,ok=[...entries.values()].filter(e=>isdone(e.id)&&(fav?isfav(e.id):!e.work)).length;
@@ -123,7 +123,7 @@ function drawRows(align=true){
  shown=Math.max(shown,queue.indexOf(current)+15);
  box.innerHTML=queue.slice(0,shown).map(id=>{
   const e=entries.get(id),cn=view==='cn',blind=view==='blind',tag=blind?'点此盲听':cn?esc(e.work?'我的作品 · '+e.title:e.cn):marked(e);
-  return '<div class="item '+(current===id?'selected':'')+'" id="row-'+id+'"><button data-id="'+id+'" class="pick"><span class="idx">'+(e.work?'自 '+e.n:pad(e.n))+'</span>'+icon('play')+'<span class="'+(cn||blind?'':'eng')+'">'+tag+'</span><span class="sub">'+(view==='both'?esc(e.cn):'')+'</span></button>'+(isdone(id)?'<i class="ok">'+icon('check')+'</i>':'')+'<button aria-pressed="'+isfav(id)+'" class="itemStar '+(isfav(id)?'starred':'')+'" aria-label="收藏第'+e.n+'句" data-star="'+id+'">'+icon('star')+'</button></div>';
+  return '<div class="item '+(current===id?'selected':'')+'" id="row-'+id+'"><button data-id="'+id+'" class="pick"><span class="pickgrid"><span class="idx">'+(e.work?'自 '+e.n:pad(e.n))+'</span>'+icon('play')+'<span class="'+(cn||blind?'':'eng')+'">'+tag+'</span><span class="sub">'+(view==='both'?esc(e.cn):'')+'</span></span></button>'+(isdone(id)?'<i class="ok">'+icon('check')+'</i>':'')+'<button aria-pressed="'+isfav(id)+'" class="itemStar '+(isfav(id)?'starred':'')+'" aria-label="收藏第'+e.n+'句" data-star="'+id+'">'+icon('star')+'</button></div>';
  }).join('')+(queue.length>shown?'<button id="more">继续显示 · 还有 '+(queue.length-shown)+' 句</button>':'');
  if(!queue.length)box.innerHTML='<div class="empty">没有匹配的句子。试试缩短关键词或更换分组。</div>';
  box.scrollTop=y;if(align)scrollToRow()
@@ -136,9 +136,9 @@ function scrollToRow(){
 }
 function drawText(){
  const e=entries.get(current);if(!e)return;
- if(e.work&&lastCustom?.id!==e.work){
+ if(e.work&&(lastCustom||{}).id!==e.work){
    const id=e.work;
-   api('item',{id}).then(x=>{if(entries.get(current)?.work===id){lastCustom=x;paint()}}).catch(()=>{})
+   api('item',{id}).then(x=>{if((entries.get(current)||{}).work===id){lastCustom=x;paint()}}).catch(()=>{})
  }
  const view=$('view').value,hidden=!revealed&&(view==='blind'||view==='cn');
  $('counter').textContent=e.work?'自 '+e.n:pad(e.n);
@@ -159,7 +159,7 @@ function drawText(){
  style($('fav'),isfav(current));style($('done'),isdone(current));$('done').querySelector('span').textContent=isdone(current)?'已掌握':'标为掌握';
  $('prev').disabled=queue.indexOf(current)<=0;$('next').disabled=queue.indexOf(current)>=queue.length-1;
  $('playDeck').style.marginBottom=e.work||hidden?'14px':'';
- $('mode').querySelector('option[value="shadow"]').disabled=!!e.work&&Object.keys(records.find(r=>r.id===e.work)?.clips||{}).length<2;
+ $('mode').querySelector('option[value="shadow"]').disabled=!!e.work&&Object.keys((records.find(r=>r.id===e.work)||{}).clips||{}).length<2;
 }
 function renderPractice(align=true){
  filterQueue();drawMenu();drawText();drawRows(align);controls();
@@ -211,8 +211,8 @@ function rec(){
  const e=entries.get(current);
  if(!e)return [0,[]];
  if(!e.work)return course.clips[e.n-1][voice==='fast'?0:1];
- const info=lastCustom?.id===e.work?lastCustom.clips[voice]?.parts[e.ix]:null;
- return [info?info.end-info.start:0,info?.bars||Array(96).fill(9)]
+ const info=(lastCustom||{}).id===e.work?(lastCustom.clips[voice]||{parts:[]}).parts[e.ix]:null;
+ return [info?info.end-info.start:0,(info||{}).bars||Array(96).fill(9)]
 }
 function paint(){
  const canvas=$('wave'),ratio=devicePixelRatio||1,w=Math.round(canvas.clientWidth*ratio),h=Math.round(canvas.clientHeight*ratio);
@@ -230,7 +230,7 @@ function paint(){
 }
 function controls(){
  $('play').innerHTML=icon(playing?'pause':'play');$('play').title=playing?'暂停':'播放';$('play').setAttribute('aria-label',$('play').title);
- const e=entries.get(current),custom=e?.work?records.find(r=>r.id===e.work)?.clips:null;
+ const e=entries.get(current),custom=e&&e.work?(records.find(r=>r.id===e.work)||{}).clips:null;
  if(custom&&!custom[voice])voice=custom.fast?'fast':'slow';
  $$('[data-voice]').forEach(el=>{style(el,el.dataset.voice===voice,'on');el.disabled=!!custom&&!custom[el.dataset.voice]});
  paint()
@@ -246,7 +246,7 @@ function select(id,play){
  stop();const prev=$('row-'+current);if(prev)prev.classList.remove('selected');
  current=id;revealed=false;
  if(!$('row-'+id))drawRows(false);
- $('row-'+id)?.classList.add('selected');drawText();scrollToRow();remember();controls();
+ const row=$('row-'+id);if(row)row.classList.add('selected');drawText();scrollToRow();remember();controls();
  if(play)start()
 }
 function nextId(){
@@ -277,14 +277,14 @@ async function start(resume=false,seek=null){
  let file,beg=0,end=0;
  try{
    if(e.work){
-    if(lastCustom?.id!==e.work||!lastCustom.clips[voice])lastCustom=await api('item',{id:e.work});
+    if((lastCustom||{}).id!==e.work||!lastCustom.clips[voice])lastCustom=await api('item',{id:e.work});
     if(epoch!==playSerial)return;
     const clip=lastCustom.clips[voice];file='files/'+e.work+'/'+clip.audio;beg=clip.parts[e.ix].start;end=clip.parts[e.ix].end;
    }else file=soundPath(e.n,voice);
    const same=loaded===current+voice;
    if(!same){audio.src=file;loaded=current+voice}
    offset=beg;cut=end;
-   if(!resume||!same||audio.ended||seek!==null)audio.currentTime=beg+(seek??0)*rec()[0];
+   if(!resume||!same||audio.ended||seek!==null)audio.currentTime=beg+(seek==null?0:seek)*rec()[0];
    $('stageStatus').textContent=mode==='shadow'?['先听快读','慢速听辨','快读对照'][phase]:'';
    audio.onended=()=>finished(epoch);
    function tick(){if(epoch!==playSerial)return;if(cut&&audio.currentTime>=cut){finished(epoch);return}paint();frame=requestAnimationFrame(tick)}
@@ -336,7 +336,13 @@ async function importFile(f){
  if($('text').value.trim()&&!confirm('导入文件会替换当前草稿。继续吗？'))return;
  $('openFile').disabled=true;$('autosave').textContent='正在提取文字…';
  try{
- const chunk=new Uint8Array(await f.arrayBuffer());let data='';
+ const buf=await new Promise((resolve,reject)=>{
+   const reader=new FileReader();
+   reader.onload=()=>resolve(reader.result);
+   reader.onerror=()=>reject(new Error('无法读取文件，请检查文件权限。'));
+   reader.readAsArrayBuffer(f);
+ });
+ const chunk=new Uint8Array(buf);let data='';
  for(let i=0;i<chunk.length;i+=24576)data+=btoa(String.fromCharCode(...chunk.subarray(i,i+24576)));
  const r=await api('parse',{name:f.name,data});setEditor(r.text,f.name.replace(/\.[^.]+$/,'').slice(0,80));toast('已读取文件，原文可在生成前编辑。')
  }catch(e){$('autosave').textContent='';toast(e.message)}finally{$('openFile').disabled=false}
@@ -378,7 +384,7 @@ $('folder').onclick=()=>api('folder');$('readFolder').onclick=()=>api('folder',{
 
 let readerSerial=0,litIndex=-1,anim,jobTimer,fetching=false,savedTick=0,lastView=0;
 function currentPlayer(){return inVideo?$('movie'):$('reading')}
-function readClip(){return detail?.clips[readVoice]}
+function readClip(){return detail&&detail.clips[readVoice]}
 function savePosition(){const p=currentPlayer();if(tab==='reader'&&detail&&readClip()&&p.currentTime>0)put('pos:'+detail.id,{voice:readVoice,time:p.ended?0:p.currentTime})}
 function exitReading(){
  cancelAnimationFrame(anim);savePosition();
@@ -399,7 +405,7 @@ function drawJob(){
  $('archive').hidden=active;$('archive').textContent=val('hide:'+detail.id)?'取消归档':'归档';
  $('readFolder').hidden=platform==='android';
  $$('[data-rv]').forEach(btn=>{style(btn,btn.dataset.rv===readVoice,'on');btn.disabled=!detail.clips[btn.dataset.rv]});
- $('watch').hidden=!readClip()?.video;
+ $('watch').hidden=!(readClip()||{}).video;
  $('watch').innerHTML=icon(inVideo?'headset':'film')+(inVideo?'听音频':'看视频');
  $('downloads').innerHTML=Object.keys(detail.clips).map(v=>{
   const c=detail.clips[v];return '<div class="down"><b>'+voiceName[v]+'　<small>'+time(c.duration)+'</small></b><button data-get="'+c.audio+'">'+icon('download')+c.audio.split('.').pop().toUpperCase()+'</button>'+(c.video?'<button data-get="'+v+'.mp4">'+icon('download')+'MP4</button>':'')+'</div>'
@@ -413,9 +419,9 @@ function drawLines(scroll=true){
  $('lines').scrollTop=y;setPart(partIndex,scroll)
 }
 function setPart(n,scroll){
- const p=readClip()?.parts[n];if(!p)return;
- $('s'+partIndex)?.classList.remove('selected');partIndex=n;litIndex=-1;
- const a=$('s'+n);a?.classList.add('selected');
+ const p=readClip()&&readClip().parts[n];if(!p)return;
+ const oldPart=$('s'+partIndex);if(oldPart)oldPart.classList.remove('selected');partIndex=n;litIndex=-1;
+ const a=$('s'+n);if(a)a.classList.add('selected');
  $('readCount').textContent=(n+1)+' / '+readClip().parts.length;
  $('liveText').innerHTML='<p>'+p.words.map(([word],idx)=>'<span data-w="'+idx+'">'+esc(word)+'</span>').join(' ')+'</p>';
  style($('readFav'),isfav(userKey(n)));$('readFav').innerHTML=icon('star')+(isfav(userKey(n))?'已收藏':'收藏本句');
@@ -432,11 +438,11 @@ function readTick(){
  if(idx<0)idx=parts.findIndex(v=>v.start>t)-1;
  if(idx===-2)idx=parts.length-1;
  if(idx>=0&&idx!==partIndex)setPart(idx,true);
- const words=parts[partIndex]?.words||[];
+ const words=(parts[partIndex]||{}).words||[];
  let lit=0;while(lit+1<words.length&&t>=words[lit+1][1])lit++;
  if(lit!==litIndex){
-  $('liveText').querySelector('.lit')?.classList.remove('lit');
-  $('liveText').querySelector('[data-w="'+lit+'"]')?.classList.add('lit');litIndex=lit
+  const prevLit=$('liveText').querySelector('.lit');if(prevLit)prevLit.classList.remove('lit');
+  const nextLit=$('liveText').querySelector('[data-w="'+lit+'"]');if(nextLit)nextLit.classList.add('lit');litIndex=lit
  }
  if(!m.paused&&Date.now()-savedTick>5000){savedTick=Date.now();savePosition()}
 }
@@ -463,7 +469,7 @@ async function openItem(id,line=-1){
  readVoice=previous.voice&&item.clips[previous.voice]?previous.voice:item.clips.fast?'fast':item.clips.slow?'slow':'fast';
  partIndex=line>=0?line:0;inVideo=false;repeatPart=false;style($('rl'),false);
  drawJob();
- if(readClip())displayClip(line>=0?(readClip().parts[line]?.start||0):previous.time||0);
+ if(readClip())displayClip(line>=0?((readClip().parts[line]||{}).start||0):previous.time||0);
  scheduleJobs()
 }
 $('readFav').onclick=()=>toggleFav(userKey(partIndex));
@@ -479,18 +485,18 @@ $$('[data-rv]').forEach(btn=>btn.onclick=()=>{
  const v=btn.dataset.rv;if(!detail.clips[v])return;
  const m=currentPlayer();m.pause();readVoice=v;
  if(!readClip().video)inVideo=false;
- displayClip(readClip().parts[partIndex]?.start||0,true)
+ displayClip((readClip().parts[partIndex]||{}).start||0,true)
 });
 function downloadMedia(f){
  const name=detail.title.slice(0,45).replace(/[\\/:*?"<>|]/g,'_')+'-'+(f.startsWith('fast')?'快女声':f.startsWith('slow')?'慢男声':'原文')+'.'+f.split('.').pop();
  saveAs('files/'+detail.id+'/'+f,name)
 }
 $('downloads').onclick=e=>{const btn=e.target.closest('[data-get]');if(btn)downloadMedia(btn.dataset.get)};
-$('source').onclick=()=>{popup('导入原文','<div id="raw">'+esc(detail.text)+'</div><div class="row"><button class="primary" id="txtFile">保存 TXT</button><button id="copy" class="outline">复制原文</button></div>');$('txtFile').onclick=()=>downloadMedia('text.txt');$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(detail.text);$('copy').textContent='已复制'}catch{window.getSelection().selectAllChildren($('raw'));document.execCommand('copy');$('copy').textContent='已选中原文'}}};
+$('source').onclick=()=>{popup('导入原文','<div id="raw">'+esc(detail.text)+'</div><div class="row"><button class="primary" id="txtFile">保存 TXT</button><button id="copy" class="outline">复制原文</button></div>');$('txtFile').onclick=()=>downloadMedia('text.txt');$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(detail.text);$('copy').textContent='已复制'}catch(ignored){window.getSelection().selectAllChildren($('raw'));document.execCommand('copy');$('copy').textContent='已选中原文'}}};
 $('edit').onclick=()=>{if($('text').value.trim()&&$('text').value!==detail.text&&!confirm('用这篇原文替换当前草稿吗？原作品仍然保留。'))return;setEditor(detail.text,detail.title);switchPage('create')};
 $('archive').onclick=async()=>{let flag=!val('hide:'+detail.id);await put('hide:'+detail.id,flag);loadIndex();archived=false;switchPage('works');toast(flag?'已归档。可在“已归档”恢复。':'已恢复')};
 async function extend(extra){
- let r=await api('create',{id:detail.id,...extra});records=records.map(o=>o.id===r.id?r:o);
+ let r=await api('create',Object.assign({id:detail.id},extra));records=records.map(o=>o.id===r.id?r:o);
  detail=await api('item',{id:r.id});drawJob();scheduleJobs()
 }
 $('jobAdd').onclick=()=>extend({video:true});$('jobBoth').onclick=()=>extend({both:true});
@@ -502,14 +508,14 @@ async function checkJobs(){
  if(fetching)return;fetching=true;
  try{
   const old=records;records=await api('list');
-  let altered=records.some((r,i)=>r.id!==old[i]?.id||Object.keys(r.clips).length!==Object.keys(old[i]?.clips||{}).length||r.status!==old[i]?.status);
+  let altered=records.some((r,i)=>r.id!==(old[i]||{}).id||Object.keys(r.clips).length!==Object.keys((old[i]||{}).clips||{}).length||r.status!==(old[i]||{}).status);
   if(altered){loadIndex();lastCustom=null}
   if(tab==='works')drawShelf();
   if(tab==='reader'&&detail){
     const id=detail.id,now=records.find(o=>o.id===id);
     if(now&&detail.updated!==now.updated){
        const item=await api('item',{id});
-       if(tab==='reader'&&detail?.id===id){
+       if(tab==='reader'&&(detail||{}).id===id){
         const before=!!readClip();detail=item;if(!readClip())readVoice=item.clips.fast?'fast':item.clips.slow?'slow':'fast';
         drawJob();if(!before&&readClip())displayClip(0)
        }
@@ -541,8 +547,8 @@ function applyBoot(d){
  $('folder').hidden=platform==='android';
  $('fileHint').textContent='支持 TXT、Markdown、DOCX、LRC、SRT'+(platform==='windows'?' 和文字版 PDF，可拖入文件。':'。')+' 每篇最多 30000 字符。';
  if(platform==='android'){$('file').accept='*/*';$('genInfo').textContent='在手机上离线生成，长文耗时较长。生成期间请保持应用在前台。'}
- setEditor(d.draft?.text||'',d.draft?.title||'',false);
- if(d.draft?.text)$('autosave').textContent='已恢复上次草稿';
+ setEditor((d.draft||{}).text||'',(d.draft||{}).title||'',false);
+ if((d.draft||{}).text)$('autosave').textContent='已恢复上次草稿';
  scheduleJobs()
 }
 window.flowBack=()=>{
