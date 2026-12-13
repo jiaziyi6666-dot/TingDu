@@ -1,0 +1,10 @@
+Tingdu / offline English reader
+Kokoro 82M v1.0 by hexgrad. Apache License 2.0. Voices af_heart and am_michael.
+https://huggingface.co/hexgrad/Kokoro-82M
+Export by thewh1teagle. https://github.com/thewh1teagle/kokoro-onnx/releases/tag/model-files-v1.0
+Local change to the exported models: expose the existing encoder duration vector as an extra output. Weights unchanged.
+The Windows model uses FP32. The Android build uses the INT8 export. Voice data is repacked from voices-v1.0.bin.
+ONNX Runtime https://github.com/microsoft/onnxruntime
+The Android English dictionary is derived from CMUdict, with IPA conversion, adjustments and additional forms.
+https://github.com/cmusphinx/cmudict
+Reading exercises and recordings are provided for personal language practice.

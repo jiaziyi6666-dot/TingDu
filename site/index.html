@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-Hans"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#F6F7F3"><title>听读 · 英语连读 1000 句</title>
+<link rel="icon" href="logo.svg"><link rel="stylesheet" href="style.css">
+</head><body>
+<header><div class="shell top"><div class="brand"><img src="logo.svg" alt=""><div>听读 <small>英语连读 1000 句</small></div></div>
+<nav id="tabs">
+<button data-tab="learn"><i data-icon="book"></i>练习</button>
+<button data-tab="favs"><i data-icon="star"></i>收藏 <small id="favTotal">0</small></button>
+<button data-tab="create"><i data-icon="add"></i>导入朗读</button>
+<button data-tab="works"><i data-icon="headset"></i>我的作品</button>
+</nav>
+<div class="utilities"><button id="sync" title="设备同步"><i data-icon="sync"></i><span>同步</span></button><button id="help" title="使用说明" aria-label="使用说明"><i data-icon="help"></i></button></div>
+</div></header>
+<div id="loading">正在打开你的练习…</div>
+<main class="shell" hidden id="main">
+<div id="practice" class="workspace">
+<aside id="rail">
+<div class="railTop"><div class="row between"><b id="railTitle">分组练习</b><small id="progress"></small></div><div class="meter"><div id="progressBar"></div></div></div>
+<div id="groups"></div>
+</aside>
+<section class="flexBody">
+<div class="mobileOnly"><select id="smallGroups" aria-label="练习分组"></select></div>
+<div id="emptyFav" class="card empty" hidden><i data-icon="star"></i><h2>把难句留到这里练</h2><p>在句子旁点星，之后就能集中复习。自己导入的句子也可以收藏。</p><button data-tab="learn" class="primary">去选一句</button></div>
+<div id="playDeck">
+<div class="deck">
+<div class="deckTop row between"><div class="row"><b id="counter"></b><button id="unit" title="查看发音要点"></button></div><div class="row"><button id="downloadLine" title="下载这句的音频" aria-label="下载本句"><i data-icon="download"></i></button><button id="fav" aria-label="收藏本句" title="收藏本句"><i data-icon="star"></i></button><button id="done" aria-label="标为掌握"><i data-icon="check"></i><span>已掌握</span></button></div></div>
+<div class="center"><h2 id="english" lang="en"></h2><p id="zh"></p><p id="hint"></p><button id="reveal" hidden>显示原句和提示</button></div>
+<div class="waveLine row"><time id="timer"></time><canvas id="wave" aria-label="发音波形，点按跳转"></canvas><time id="duration"></time></div>
+<div class="tools">
+<div class="segments" id="voices"><button data-voice="fast">快女声</button><button data-voice="slow">慢男声</button></div>
+<div class="seq row"><button id="prev" aria-label="上一句" title="上一句"><i data-icon="prev"></i></button><button id="play" class="play" title="播放"></button><button id="next" aria-label="下一句" title="下一句"><i data-icon="next"></i></button></div>
+<select id="mode" aria-label="播放方式"><option value="one">单句播放</option><option value="loop">单句循环</option><option value="list">顺序连播</option><option value="shadow">留白跟读</option><option value="shuffle">随机练习</option></select>
+</div><p class="status" id="stageStatus"></p>
+</div>
+<details id="learnTip"><summary id="tipHead"></summary><div id="tipBody"></div></details>
+</div>
+<div class="card library" id="lib">
+<div class="row between searchBar"><label class="search"><i data-icon="search"></i><input type="search" placeholder="搜英文、中文、连读词组或编号" id="find" autocomplete="off"></label>
+<select id="view" aria-label="练习方式"><option value="both">中英对照</option><option value="en">只看英文</option><option value="cn">看中文复述</option><option value="blind">盲听练习</option></select></div>
+<div class="row between subline"><b id="listHead"></b><div class="row"><button id="clear" hidden>退出搜索</button><select id="sort" hidden aria-label="收藏排序"><option value="time">最近收藏</option><option value="num">编号顺序</option></select></div></div>
+<div id="items"></div></div>
+</section></div>
+<div id="create" class="section" hidden>
+<div class="pageTitle"><div><h2>导入朗读</h2><p>贴入英文或打开文件，生成两种美音和逐词高亮视频。</p></div><button id="tryDemo" class="outline">试用示例</button></div>
+<div class="editorGrid"><div class="card editor" id="drop">
+<div class="row between"><label for="title">练习标题</label><small id="autosave"></small></div>
+<input id="title" maxlength="80" placeholder="可留空，自动用首行命名">
+<div class="row between"><label for="text">英文原文</label><button id="openFile"><i data-icon="upload"></i>导入文件</button><input type="file" id="file" hidden accept=".txt,.md,.docx,.lrc,.srt,.pdf,text/plain"></div>
+<textarea id="text" spellcheck="false" placeholder="在这里粘贴英文短句、对话或整篇文章。每行一句或保留原来的段落都可以。"></textarea>
+<div class="row between"><small id="count">0 词</small><button id="reset">清空</button></div>
+<small id="fileHint"></small>
+</div>
+<div class="card config">
+<h3>朗读声音</h3><p class="muted">可同时选择两种声音</p>
+<label class="voiceChoice"><i data-icon="wave"></i><div><b>快女声</b><small>美式英语 · 自然语速</small></div><input type="checkbox" id="wantFast" checked></label>
+<label class="voiceChoice"><i data-icon="wave"></i><div><b>慢男声</b><small>美式英语 · 清晰慢读</small></div><input type="checkbox" id="wantSlow" checked></label>
+<div class="miniVideo"><div><span>READ ALONG</span><i data-icon="film"></i></div><p>One step <mark>at</mark> a time.</p><div class="line"></div></div>
+<label class="videoChoice"><input type="checkbox" id="wantVideo" checked> 同时生成逐词高亮视频</label>
+<small>每种声音各生成一个 MP4，也可先做音频，之后再补视频。</small>
+<button id="generate" class="primary"><i data-icon="spark"></i>一键生成</button>
+<p class="muted" id="genInfo">本机离线处理。原文和成品自动保存在“我的作品”。</p>
+</div></div></div>
+<div id="works" class="section" hidden>
+<div class="pageTitle"><div><h2>我的作品</h2><p id="workHint">原文、音频和视频都保存在本机。</p></div><button data-tab="create" class="primary"><i data-icon="add"></i>新建朗读</button></div>
+<div class="row workToolbar"><label class="search"><i data-icon="search"></i><input id="workQuery" type="search" placeholder="搜索标题或英文原句"></label><button id="archived" class="outline">已归档</button><button id="folder" class="outline">打开目录</button></div>
+<div id="shelf"></div></div>
+<div id="reader" class="section" hidden>
+<div class="back"><button data-tab="works"><i data-icon="back"></i>全部作品</button><button id="edit"><i data-icon="edit"></i>编辑副本</button></div>
+<div class="pageTitle readerTitle"><div><h2 id="readTitle"></h2><p id="readInfo"></p></div><button id="source" class="outline">查看原文</button></div>
+<div id="jobProgress" class="card" hidden><div class="row between"><span id="jobStatus"></span><button id="jobCancel">暂停</button></div><div class="meter"><div id="jobBar"></div></div></div>
+<div class="readerGrid" id="readReady" hidden>
+<div class="card readStage">
+<div id="readChoices" class="row between"><div class="segments" id="readVoices"><button data-rv="fast">快女声</button><button data-rv="slow">慢男声</button></div><button id="watch"><i data-icon="film"></i>看视频</button></div>
+<div id="playerBox"><div id="liveText" lang="en"></div><video id="movie" hidden playsinline controls preload="metadata"></video></div>
+<audio id="reading" controls preload="metadata"></audio>
+<div class="row between readActs"><button id="rl" class="outline"><i data-icon="repeat"></i>循环本句</button><button id="readFav"><i data-icon="star"></i>收藏本句</button></div>
+<div id="downloads"></div></div>
+<div class="card transcript"><div class="row between"><h3>逐句跟读</h3><small id="readCount"></small></div><p class="muted">点击句子定位，点星加入收藏。</p><div id="lines"></div></div>
+</div>
+<div class="row footerActs"><button id="jobAdd" class="outline">补做视频</button><button id="jobBoth" class="outline">补齐双声</button><button id="readFolder" class="outline">作品文件夹</button><button id="archive" class="muted">归档</button></div>
+</div>
+</main>
+<div id="toast" hidden role="status"></div>
+<dialog id="modal"><div class="row between"><h2 id="modalTitle"></h2><button aria-label="关闭" id="close"><i data-icon="x"></i></button></div><div id="modalBody"></div></dialog>
+<script src="ui.js"></script></body></html>

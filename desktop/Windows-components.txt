@@ -1,0 +1,13 @@
+TingDu for Windows x64
+Python 3.12.10 embeddable distribution (runtime/LICENSE.txt)
+https://www.python.org/downloads/release/python-31210/
+Pillow 12.2.0 https://github.com/python-pillow/Pillow
+packaging 26.2 https://github.com/pypa/packaging
+WebView2 SDK 1.0.2903.40 https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.2903.40
+Additional Python component notices are included in runtime/lib.
+Optional local media generation uses two external components, installed separately by the user.
+eSpeak NG through espeakng-loader 0.2.4 https://github.com/thewh1teagle/espeakng-loader
+https://github.com/espeak-ng/espeak-ng
+FFmpeg 7.1 essentials from imageio-ffmpeg 0.6.0, invoked as a separate process.
+https://github.com/imageio/imageio-ffmpeg
+https://www.gyan.dev/ffmpeg/builds/  https://ffmpeg.org/releases/ffmpeg-7.1.tar.xz
