@@ -5,6 +5,12 @@ const esc=t=>String(t==null?'':t).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const style=(node,state,cl='active')=>{node.classList.toggle(cl,state);node.setAttribute('aria-pressed',String(state))};
 const icons={
+settings:'M19.39 8.94 L20.09 10.13 L22.40 10.52 L22.40 13.48 L20.09 13.87 L19.39 15.06 L19.04 16.39 L20.40 18.30 L18.30 20.40 L16.39 19.04 L15.06 19.39 L13.87 20.09 L13.48 22.40 L10.52 22.40 L10.13 20.09 L8.94 19.39 L7.61 19.04 L5.70 20.40 L3.60 18.30 L4.96 16.39 L4.61 15.06 L3.91 13.87 L1.60 13.48 L1.60 10.52 L3.91 10.13 L4.61 8.94 L4.96 7.61 L3.60 5.70 L5.70 3.60 L7.61 4.96 L8.94 4.61 L10.13 3.91 L10.52 1.60 L13.48 1.60 L13.87 3.91 L15.06 4.61 L16.39 4.96 L18.30 3.60 L20.40 5.70 L19.04 7.61Z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
+right:'m9 5 7 7-7 7',
+down:'m5 9 7 7 7-7',
+tick:'m5 12 4 4 10-10',
+folder:'M3 5h7l2 2h9v12H3zM3 10h18',
+grid:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
 book:'M12 5C9 3 6 3 2 4v15q6-1 10 1 4-2 10-1V4q-6-1-10 1v15',
 star:'m12 2 3.1 6.4 7.1 1-5.1 5 1.2 7L12 18l-6.3 3.4 1.2-7-5.1-5 7.1-1Z',
 add:'M12 3v18M3 12h18',
@@ -31,7 +37,7 @@ const icon=k=>'<svg aria-hidden="true" class="'+k+'" viewBox="0 0 24 24"><path d
 $$('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon));
 let toastHandle;
 function toast(msg){clearTimeout(toastHandle);$('toast').textContent=msg;$('toast').hidden=false;toastHandle=setTimeout(()=>$('toast').hidden=true,2700)}
-function popup(title,s){$('modalTitle').textContent=title;$('modalBody').innerHTML=s;if(!$('modal').open)$('modal').showModal();$('modal').scrollTop=0}
+function popup(title,s){$('modalTitle').textContent=title;$('modalBody').innerHTML=s;if(!$('modal').open)$('modal').showModal();lockScroll();$('modal').scrollTop=0}
 $('close').onclick=()=>$('modal').close();
 async function api(act,data={}){
  let res=await fetch('api/'+act,{method:'POST',headers:{'Content-Type':'application/json','X-TingDu-Session':location.pathname.split('/')[1]},body:JSON.stringify(data)});
@@ -72,7 +78,7 @@ function loadIndex(){
  }
  updateBadge()
 }
-function updateBadge(){$('favTotal').textContent=[...entries.keys()].filter(isfav).length}
+function updateBadge(){$('favTotal').textContent=[...entries.keys()].filter(isfav).length||''}
 function marked(e){
  let s=esc(e.en);
  if(!e.key)return s;
@@ -90,11 +96,7 @@ function drawMenu(){
  const rail=$('groups'),top=rail.scrollTop;
  rail.innerHTML=opts.map(({key,name,header,count,complete})=>(header?'<h3>'+esc(header)+'</h3>':'')+'<button data-group="'+key+'" class="'+(key===active?'on':'')+'">'+(!fav&&key?'<b>'+pad(key,2)+'</b>':'')+esc(name)+(fav?'<small>'+count+'</small>':complete?icon('check'):'')+'</button>').join('');
  rail.scrollTop=top;
- $('smallGroups').innerHTML=opts.map(({key,name,count})=>'<option value="'+key+'">'+(!fav&&key?pad(key,2)+'　':'')+esc(name)+(fav?'　·　'+count:'')+'</option>').join('');
- if(query&&!fav){
-   $('smallGroups').insertAdjacentHTML('afterbegin','<option value="search" disabled>全部分组搜索　·　'+queue.length+' 条结果</option>');
-   $('smallGroups').value='search';
- }else $('smallGroups').value=active;
+ showGroupButton(fav,opts,active);
  $('sort').hidden=!fav;$('find').placeholder=fav?'在收藏中搜词句或编号':'搜英文、中文、词组或编号';
 }
 function favEntries(){return [...entries.values()].filter(e=>isfav(e.id))}
@@ -179,7 +181,6 @@ function toggleFav(id){
  toast(add?'已加入收藏':'已从收藏移除')
 }
 $('groups').onclick=e=>{const el=e.target.closest('[data-group]');if(el)changeGroup(el.dataset.group)};
-$('smallGroups').onchange=e=>changeGroup(e.target.value);
 $('find').oninput=()=>{
  stop();revealed=false;shown=65;$('items').scrollTop=0;
  if(!$('find').value.trim()&&tab==='learn'&&scope&&entries.has(current))scope=entries.get(current).group||scope;
@@ -259,7 +260,7 @@ function finished(epoch){
  audio.onended=null;audio.pause();cancelAnimationFrame(frame);clearTimeout(boundTimer);
  let next=null,delay=0,np=0;
  if(mode==='shadow'&&phase<2&&!$('mode').querySelector('option[value="shadow"]').disabled){
-  np=phase+1;delay=phase===0?590:Math.max(2250,rec()[0]*1000+930);
+  np=phase+1;delay=phase===0?590:(settings.gap==='auto'?Math.max(2250,rec()[0]*1000+930):Number(settings.gap)*1000);
   $('stageStatus').textContent=phase===0?'准备听慢读':'轮到你跟读了'
  }else if(mode==='loop'){delay=1150;$('stageStatus').textContent='准备重听'}
  else if(['shadow','list','shuffle'].includes(mode)&&(next=nextId())){delay=mode==='shadow'?1150:850;$('stageStatus').textContent='准备听下一句'}
@@ -305,7 +306,7 @@ $('mode').onchange=()=>{const was=playing;stop();mode=$('mode').value;if(was)sta
 $$('[data-voice]').forEach(el=>el.onclick=()=>{pref=el.dataset.voice;stop();if($('mode').value==='shadow')$('mode').value='one';start()});
 window.addEventListener('resize',paint);
 document.addEventListener('keydown',e=>{
- if($('modal').open||!['learn','favs'].includes(tab)||!queue.length||e.ctrlKey||e.altKey||e.metaKey||/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;
+ if(dialogVisible()||!['learn','favs'].includes(tab)||!queue.length||e.ctrlKey||e.altKey||e.metaKey||/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;
  if(e.code==='Space'){e.preventDefault();$('play').click()}
  if(e.code==='ArrowLeft'){e.preventDefault();$('prev').click()}
  if(e.code==='ArrowRight'){e.preventDefault();$('next').click()}
@@ -542,8 +543,178 @@ function switchPage(name){
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)switchPage(b.dataset.tab)});
 $('help').onclick=()=>popup('怎么练习','<p><b>先听一遍。</b> 蓝绿色弧线连接本句的重点词。/ə/ 是轻而短的元音，[ɾ] 表示舌尖快速轻点上齿龈。读法会随重音和语速改变。</p><p><b>再试着说。</b> 留白跟读会依次放快女声、慢男声，留出时间给你跟读，再用快女声对照。切换盲听可以先听后看。</p><p><b>搜词与收藏。</b> 练习页能搜完整英文、词组、中文或 001 到 1000 的编号。在作品里点星，可以把自己的句子放进同一个收藏夹。归档后，对应的收藏暂时隐藏。</p><p><b>导入朗读。</b> 适合英文文章、短句和对话。标点与换行帮助断句，数字、缩写、人名和多音词可能需要手动改写。视频的高亮时间由语音模型估计，连读处可能稍有偏差。</p><p><b>快捷键</b>　空格播放或暂停，左右键切句，S 收藏。应用使用本地 Kokoro 合成美音。保存的原文和录音都在你的设备上。</p>');
+// Local preferences and the same settings surface for desktop and mobile.
+const defaults={voice:'fast',size:'normal',gap:'auto'};
+let settings=Object.assign({},defaults),topic=0,activePick='',groupOptions=[];
+function loadPreferences(){
+ const raw=val('prefs',{})||{};
+ Object.keys(defaults).forEach(key=>{
+  const buttons=$$('[data-pref="'+key+'"] button');
+  const v=buttons.some(b=>b.dataset.value===raw[key])?raw[key]:defaults[key];
+  settings[key]=v;
+  buttons.forEach(b=>style(b,b.dataset.value===v,'chosen'));
+ });
+ document.documentElement.dataset.typeSize=settings.size;
+ pref=settings.voice;
+ if(!playing){voice=pref;controls()}
+}
+function versionRow(){
+ $('deviceName').textContent=(platform==='android'?'Android':'Windows')+' 版 · 英语连读 1000 句';
+ api('update',{action:'status'}).then(d=>{
+  $('versionName').textContent='v'+d.current;
+  $('upLabel').textContent=d.status==='available'?'新版 '+d.latest:d.status==='ready'?'可安装':d.status==='downloading'?'下载中':d.status==='current'?'已是最新版':'GitHub';
+ }).catch(()=>$('versionName').textContent='本机版');
+}
+const screens=['groupPanel','settingsPanel','modal'];
+function dialogVisible(){return screens.some(id=>$(id).open)}
+function lockScroll(){document.documentElement.classList.toggle('panel-open',dialogVisible())}
+function openPanel(id){
+ const sheet=$(id);if(!sheet.open)sheet.showModal();
+ lockScroll();
+ const content=sheet.querySelector('.panel-content');
+ if(content)content.scrollTop=0;
+}
+screens.forEach(id=>{
+ const screen=$(id);
+ screen.addEventListener('close',()=>{
+   lockScroll();
+   if(id==='modal'&&$('settingsPanel').open)versionRow();
+ });
+ screen.addEventListener('click',event=>{
+  if(event.target!==screen)return;
+  let r=screen.getBoundingClientRect();
+  if(event.clientY<r.top||event.clientY>r.bottom||event.clientX<r.left||event.clientX>r.right)screen.close()
+ });
+ const head=screen.querySelector('.panel-head');
+ if(head){
+  let touch=null;
+  head.addEventListener('touchstart',e=>{touch=e.touches[0].clientY},{passive:true});
+  head.addEventListener('touchend',e=>{
+   if(touch!==null&&e.changedTouches[0].clientY-touch>72&&innerWidth<=740)screen.close();
+   touch=null
+  },{passive:true})
+ }
+});
+$$('[data-close]').forEach(b=>b.onclick=()=>$(b.dataset.close).close());
+$('settingsBtn').onclick=async()=>{
+ if(tab==='create')await flushDraft();
+ if(tab==='reader')currentPlayer().pause();
+ if(playing)stop();
+ versionRow();openPanel('settingsPanel');
+};
+$$('[data-pref] button').forEach(b=>b.onclick=()=>{
+ const key=b.parentNode.dataset.pref;
+ settings[key]=b.dataset.value;
+ put('prefs',Object.assign({},settings));
+ if(key==='voice'){pref=settings.voice;stop()}
+ document.documentElement.dataset.typeSize=settings.size;
+ $$('[data-pref="'+key+'"] button').forEach(el=>style(el,el===b,'chosen'));
+});
+$('dataInfo').onclick=()=>{
+ const phone=platform==='android';
+ const text=phone?'收藏、学习进度和作品保存在应用本地。卸载或清除数据前，请先同步到电脑。重要作品也可在「我的作品」里单独保存。':'收藏、进度和作品保存在「听读.exe」旁的「我的练习」文件夹。备份前请先退出软件，把整个文件夹复制到其他位置。';
+ popup('本机数据与备份','<p>'+text+'</p><p>同步会合并两端的收藏、进度、练习偏好和已完成的作品。未生成的草稿只保存在当前设备。</p><p>检查更新不上传你的原文、录音和练习记录。</p>'+(phone?'':'<button class="primary" id="openData">打开我的练习</button>'));
+ if(!phone)$('openData').onclick=()=>api('folder')
+};
+function showGroupButton(fav,opts,active){
+ const selected=opts.find(x=>x.key===active)||opts[0];
+ const key=fav?icon('star'):active?pad(active,2):icon('grid');
+ const title=query&&!fav?'全部分组搜索 · '+queue.length+' 条结果':selected.name;
+ $('smallGroups').innerHTML='<span class="group-code">'+key+'</span><span class="group-name">'+esc(title)+'</span><span class="swap-group">'+(fav?'筛选':'切换')+icon('down')+'</span>';
+ $('smallGroups').setAttribute('aria-label',(fav?'筛选收藏':'选择练习组')+'，'+title);
+}
+function groupProgress(g){
+ const start=g?(g-1)*25:0,end=g?start+25:course.rows.length;
+ let count=0;for(let i=start+1;i<=end;i++)if(isdone('b'+i))count++;
+ return count
+}
+function readTopic(g){return course.sections.find(t=>t[1]<=g&&t[2]>=g)||['全部',1,40]}
+function filterTopic(){
+ Array.from($('topics').children).forEach(el=>style(el,Number(el.dataset.topic)===topic,'active'));
+}
+function openGroups(){
+ const fav=tab==='favs';
+ activePick=String(fav?favFilter:scope);
+ $('pickerTitle').textContent=fav?'筛选收藏':'选择练习组';
+ if(fav)$('pickerStats').textContent=favEntries().length+' 句收藏';
+ $('pickerTools').hidden=fav;
+ $('groupPanel').classList.toggle('fav-picker',fav);
+ groupOptions=pickMenu();topic=0;
+ $('groupQuery').value='';
+ $('topics').innerHTML=['全部',...course.sections.map(s=>s[0])].map((s,k)=>'<button data-topic="'+k+'">'+esc(s)+'</button>').join('');
+ filterTopic();renderChoices();
+ openPanel('groupPanel');$('topics').scrollLeft=0;
+ const pane=$('choices');pane.scrollTop=0;
+ if(!fav&&scope>3){
+   const row=pane.querySelector('[aria-pressed="true"]');
+   if(row)pane.scrollTop=Math.max(0,row.offsetTop-80);
+ }
+}
+function renderChoices(){
+ const fav=tab==='favs',q=norm($('groupQuery').value),numeric=/^\d+$/.test(q);
+ const opts=topic?course.sections[topic-1]:null;
+ let html='',last='',results=0;
+ for(const option of groupOptions){
+   const k=option.key,selected=String(k)===activePick;
+   let total=fav?option.count:k?25:course.rows.length,sample='',target='',header='',done=0;
+   if(!fav&&!k&&(q||topic))continue;
+   if(!fav&&k){
+    if(opts&&(k<opts[1]||k>opts[2]))continue;
+    const start=(k-1)*25;
+    let sampleIdx=start;
+    if(q){
+     if(numeric){
+       if(q.length<3){if(+q!==k)continue}
+       else {if(+q<=start||+q>start+25)continue;sampleIdx=Number(q)-1;target='b'+Number(q)}
+     }else if(!norm(option.name+' '+readTopic(k)[0]).includes(q)){
+       let found=-1;
+       for(let i=start;i<start+25;i++){
+        const row=course.rows[i];
+        if(norm(row.slice(0,3).join(' ')).includes(q)){found=i;break}
+       }
+       if(found<0)continue;
+       sampleIdx=found;target='b'+(found+1);
+     }
+    }
+    sample=marked(entries.get('b'+(sampleIdx+1)));done=groupProgress(k);
+    const category=readTopic(k)[0];
+    if(last!==category){header='<div class="choice-caption">'+esc(category)+'</div>';last=category}
+   }else if(!fav){sample='按编号连续练习';done=groupProgress(0)}
+   if(fav)sample=({all:'所有已加星的句子',todo:'复习还不熟练的内容',done:'回顾学过的句子',book:'来自 1000 句课程',user:'来自自己导入的原文'})[k];
+   results++;
+   const badge=fav?icon(({all:'star',todo:'repeat',done:'check',book:'book',user:'headset'})[k]):k?pad(k,2):icon('grid');
+   const progress=fav?total+' 句':done+' / '+total;
+   const path=selected?icon('tick'):done===total&&!fav?icon('check'):'';
+   html+=header+'<button class="choice-entry'+(selected?' selected':'')+'" data-folder="'+k+'" data-target="'+target+'" aria-pressed="'+selected+'"><span class="choice-badge">'+badge+'</span><span class="choice-main"><b>'+esc(option.name)+'</b><small'+(fav||!k?'':' lang="en"')+'>'+sample+'</small></span><span class="choice-tail"><i>'+path+'</i><span>'+progress+'</span></span></button>';
+ }
+ $('choices').innerHTML=html||'<div class="picker-empty">'+icon('search')+'<b>没有匹配的练习组</b><p>试试输入组名、组号或句子编号。</p><button class="outline" id="resetGroups">查看全部</button></div>';
+ $('choices').scrollTop=0;
+ if(!fav)$('pickerStats').textContent=q||topic?'找到 '+results+' 组练习':course.groups.length+' 组 · 已掌握 '+groupProgress(0)+' / '+course.rows.length+' 句';
+}
+$('smallGroups').onclick=openGroups;$('allGroups').onclick=openGroups;
+$('groupQuery').oninput=renderChoices;
+$('groupQuery').onkeydown=e=>{
+ if(e.key!=='Enter'||e.isComposing||e.keyCode===229)return;
+ e.preventDefault();
+ const results=$('choices').querySelectorAll('[data-folder]');
+ if(results.length===1)results[0].click();else $('groupQuery').blur()
+};
+$('topics').onclick=e=>{
+ const b=e.target.closest('[data-topic]');if(!b)return;
+ topic=Number(b.dataset.topic);filterTopic();
+ if($('topics').scrollWidth>$('topics').clientWidth)b.scrollIntoView({block:'nearest',inline:'center'});
+ renderChoices()
+};
+$('choices').onclick=e=>{
+ if(e.target.closest('#resetGroups')){openGroups();return}
+ const b=e.target.closest('[data-folder]');if(!b)return;
+ const k=b.dataset.folder,to=b.dataset.target;
+ $('groupPanel').close();
+ if(k!==activePick||query||to)changeGroup(k);
+ if(to&&queue.includes(to))select(to,false)
+};
 function applyBoot(d){
- platform=d.platform;state=d.state||{};records=d.history||[];lastCustom=null;loadIndex();
+ platform=d.platform;state=d.state||{};records=d.history||[];lastCustom=null;loadIndex();loadPreferences();
  $('folder').hidden=platform==='android';
  $('fileHint').textContent='支持 TXT、Markdown、DOCX、LRC、SRT'+(platform==='windows'?' 和文字版 PDF，可拖入文件。':'。')+' 每篇最多 30000 字符。';
  if(platform==='android'){$('file').accept='*/*';$('genInfo').textContent='在手机上离线生成，长文耗时较长。生成期间请保持应用在前台。'}
@@ -552,7 +723,7 @@ function applyBoot(d){
  scheduleJobs()
 }
 window.flowBack=()=>{
- if($('modal').open){$('modal').close();return true}
+ for(const id of ['modal','groupPanel','settingsPanel'])if($(id).open){$(id).close();return true}
  if(tab==='reader'){switchPage('works');return true}
  if(tab!=='learn'){switchPage('learn');return true}
  if(query){$('clear').click();return true}
@@ -570,9 +741,9 @@ boot().catch(e=>{$('loading').textContent='打开失败，请重启软件。'+e.
 let pairTimer,asking=false,isPair=false,pairSig='';
 function pairIntro(hosts){
  const mobile=platform==='android';
- const copy='<p>把手机和电脑连到同一路由器。两端都要打开听读。默认同步收藏、掌握状态、练习位置和所有已完成的作品，包含原文、音频与视频。草稿仅留在本机。</p>';
+ const copy='<p>把手机和电脑连到同一路由器。两端都要打开听读。默认同步收藏、掌握状态、练习偏好、练习位置和所有已完成的作品，包含原文、音频与视频。草稿仅留在本机。</p>';
  const pc=hosts.length?'<label for="addr">电脑在当前网络的地址</label><p><select id="addr">'+hosts.map(ip=>'<option>'+esc(ip)+'</option>').join('')+'</select></p><button id="connect" class="primary">开启本次同步</button>':'<p>还没有检测到可用的局域网地址。连上家庭网络后重新打开本页。</p>';
- const phone='<p>先在电脑的“同步”中开启本次同步，再把显示的地址填在下面。</p><input id="pairHost" type="text" inputmode="text" placeholder="例如 192.168.1.8:47601" autocomplete="off" maxlength="25"><p><button id="connect" class="primary">连接电脑</button></p>';
+ const phone='<p>先在电脑的“设置 → 同步学习数据”中开启本次同步，再把显示的地址填在下面。</p><input id="pairHost" type="text" inputmode="text" placeholder="例如 192.168.1.8:47601" autocomplete="off" maxlength="25"><p><button id="connect" class="primary">连接电脑</button></p>';
  popup('同一 Wi-Fi 同步',copy+(mobile?phone:pc)+'<p><small>仅在自己信任的网络和设备上开启。遇到同一条记录的修改，会按较新的操作合并，请保持两端系统时间准确。连接结束后自动关闭，离线期间的改动下次再同步。</small></p>');
  if($('pairHost'))$('pairHost').value=hosts[0]||'';
  if($('connect'))$('connect').onclick=async()=>{

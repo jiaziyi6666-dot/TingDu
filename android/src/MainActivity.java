@@ -29,10 +29,20 @@ public class MainActivity extends Activity {
    getWindow().setStatusBarColor(Color.WHITE);
    getWindow().setNavigationBarColor(Color.WHITE);
    getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+   // WebView manages its own scrollable viewport and can ignore its padding.
+   // Inset its parent so that fixed HTML navigation clears the system bars.
+   FrameLayout viewport=new FrameLayout(this);
+   viewport.setBackgroundColor(Color.WHITE);
+   viewport.addView(web,new FrameLayout.LayoutParams(-1,-1));
    if(Build.VERSION.SDK_INT>=35){
-    web.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets in=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());v.setPadding(in.left,in.top,in.right,in.bottom);return i;});
+    getWindow().setDecorFitsSystemWindows(false);
+    viewport.setOnApplyWindowInsetsListener((v,i)->{
+      android.graphics.Insets bars=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
+      v.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+      return WindowInsets.CONSUMED;
+    });
    }
-   setContentView(web);
+   setContentView(viewport);viewport.requestApplyInsets();
    base=app.base;
    WebSettings prefs=web.getSettings();
    prefs.setJavaScriptEnabled(true);prefs.setAllowFileAccess(false);prefs.setAllowContentAccess(false);
