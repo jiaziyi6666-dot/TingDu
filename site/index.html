@@ -7,21 +7,21 @@
 <header><div class="shell top"><div class="brand"><img src="logo.svg" alt=""><div>听读 <small>英语连读 1000 句</small></div></div>
 <nav id="tabs">
 <button data-tab="learn"><i data-icon="book"></i>练习</button>
-<button data-tab="favs"><i data-icon="star"></i>收藏 <small id="favTotal">0</small></button>
+<button data-tab="favs"><i data-icon="star"></i>收藏 <small id="favTotal"></small></button>
 <button data-tab="create"><i data-icon="add"></i>导入朗读</button>
 <button data-tab="works"><i data-icon="headset"></i>我的作品</button>
 </nav>
-<div class="utilities"><button id="upgrade" aria-label="检查更新" title="检查更新"><i data-icon="upgrade"></i><span>检查更新</span></button><button id="sync" title="设备同步"><i data-icon="sync"></i><span>同步</span></button><button id="help" title="使用说明" aria-label="使用说明"><i data-icon="help"></i></button></div>
+<div class="utilities"><button id="settingsBtn" title="设置" aria-label="设置" aria-haspopup="dialog" aria-controls="settingsPanel"><i data-icon="settings"></i><span>设置</span></button></div>
 </div></header>
 <div id="loading">正在打开你的练习…</div>
 <main class="shell" hidden id="main">
 <div id="practice" class="workspace">
 <aside id="rail">
-<div class="railTop"><div class="row between"><b id="railTitle">分组练习</b><small id="progress"></small></div><div class="meter"><div id="progressBar"></div></div></div>
+<div class="railTop"><div class="row between"><button id="allGroups" aria-controls="groupPanel" aria-haspopup="dialog"><span id="railTitle">分组练习</span><i data-icon="down"></i></button><small id="progress"></small></div><div class="meter"><div id="progressBar"></div></div></div>
 <div id="groups"></div>
 </aside>
 <section class="flexBody">
-<div class="mobileOnly"><select id="smallGroups" aria-label="练习分组"></select></div>
+<div class="mobileOnly"><button id="smallGroups" aria-label="选择练习组" aria-haspopup="dialog" aria-controls="groupPanel"></button></div>
 <div id="emptyFav" class="card empty" hidden><i data-icon="star"></i><h2>把难句留到这里练</h2><p>在句子旁点星，之后就能集中复习。自己导入的句子也可以收藏。</p><button data-tab="learn" class="primary">去选一句</button></div>
 <div id="playDeck">
 <div class="deck">
@@ -83,5 +83,33 @@
 </div>
 </main>
 <div id="toast" hidden role="status"></div>
+<dialog id="settingsPanel" class="panel settings-panel" aria-labelledby="settingsTitle">
+ <div class="panel-head"><h2 id="settingsTitle">设置</h2><button class="dismiss" data-close="settingsPanel" aria-label="关闭设置" autofocus><i data-icon="x"></i></button></div>
+ <div class="panel-content">
+  <div class="identity"><img src="logo.svg" alt=""><div><b>听读</b><small id="deviceName">英语连读 1000 句</small></div><span id="versionName"></span></div>
+  <h3 class="section-caption">练习偏好</h3>
+  <div class="settings-block">
+   <div class="pref-row"><span>默认声音</span><div role="group" aria-label="默认声音" data-pref="voice"><button data-value="fast">快女声</button><button data-value="slow">慢男声</button></div></div>
+   <div class="pref-row"><span>英文大小</span><div role="group" aria-label="英文大小" data-pref="size"><button data-value="normal">标准</button><button data-value="large">大</button><button data-value="xl">特大</button></div></div>
+   <div class="pref-row"><span>跟读留白</span><div role="group" aria-label="跟读留白" data-pref="gap"><button data-value="auto">自动</button><button data-value="3">3 秒</button><button data-value="5">5 秒</button></div></div>
+  </div>
+  <h3 class="section-caption">应用与数据</h3>
+  <div class="settings-block">
+   <button class="setting-link" id="sync"><i data-icon="sync"></i><b>同步学习数据</b><small>同一 Wi-Fi</small><i data-icon="right"></i></button>
+   <button class="setting-link" id="upgrade"><i data-icon="upgrade"></i><b>检查更新</b><small id="upLabel">GitHub</small><i data-icon="right"></i></button>
+   <button class="setting-link" id="dataInfo"><i data-icon="folder"></i><b>本机数据与备份</b><i data-icon="right"></i></button>
+   <button class="setting-link" id="help"><i data-icon="help"></i><b>使用说明</b><i data-icon="right"></i></button>
+  </div>
+  <p class="saved-note"><i data-icon="check"></i>偏好设置会自动保存</p>
+ </div>
+</dialog>
+<dialog id="groupPanel" class="panel group-panel" aria-labelledby="pickerTitle">
+ <div class="panel-head"><div><h2 id="pickerTitle">选择练习组</h2><div id="pickerStats" aria-live="polite"></div></div><button class="dismiss" data-close="groupPanel" aria-label="关闭分组" autofocus><i data-icon="x"></i></button></div>
+ <div class="picker-tools" id="pickerTools">
+  <label class="search group-search"><i data-icon="search"></i><input type="search" id="groupQuery" placeholder="搜索组名、编号或例句" aria-label="搜索练习组" autocomplete="off"></label>
+  <div class="topic-strip" id="topics" role="group" aria-label="按主题筛选"></div>
+ </div>
+ <div id="choices" class="choices" role="group" aria-label="可选分组"></div>
+</dialog>
 <dialog id="modal"><div class="row between"><h2 id="modalTitle"></h2><button aria-label="关闭" id="close"><i data-icon="x"></i></button></div><div id="modalBody"></div></dialog>
 <script src="ui.js"></script></body></html>

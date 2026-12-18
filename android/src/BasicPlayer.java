@@ -60,8 +60,7 @@ final class BasicPlayer {
         LinearLayout head=row(root);
         TextView title=label(head,"听读  ·  基础模式",18,NAVY,true);
         title.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
-        button(head,"同步",false,this::sync);
-        button(head,"更新",false,this::updates);
+        button(head,"设置",false,this::settings);
         scroll=new ScrollView(a);scroll.setFillViewport(false);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));body=column();scroll.addView(body);
         LinearLayout dock=row(root);
@@ -136,11 +135,46 @@ final class BasicPlayer {
         search.setTextSize(16);search.setInputType(InputType.TYPE_CLASS_TEXT);body.addView(search);
         Button picker=button(row(body),"全部 40 组  ·  选择分组",true,()->{});
         picker.setOnClickListener(v->call(()->{
-            String[] labels=new String[groups.length()+1];labels[0]="全部 40 组";
-            for(int j=1;j<labels.length;j++)labels[j]=j+"   "+groups.getJSONArray(j-1).getString(0);
-            new AlertDialog.Builder(activity).setTitle("练习分组").setItems(labels,(dialog,j)->call(()->{
-                group=j;picker.setText(labels[j]+"  ·  选择分组");here=j==0?0:(j-1)*25;search.setText("");refresh(false);
-            })).show();
+            AlertDialog dialog=new AlertDialog.Builder(activity).create();
+            LinearLayout outer=column();outer.setPadding(dp(12),dp(12),dp(12),dp(12));
+            label(outer,"选择练习组",20,NAVY,true);
+            EditText filter=new EditText(activity);filter.setHint("搜组名或组号");filter.setSingleLine(true);
+            outer.addView(filter);
+            ScrollView area=new ScrollView(activity);LinearLayout choices=column();area.addView(choices);
+            outer.addView(area,new LinearLayout.LayoutParams(-1,0,1));
+            for(int j=0;j<=groups.length();j++){
+                final int id=j;
+                String name=id==0?"全部 1000 句":String.format(Locale.ROOT,"%02d   %s",id,groups.getJSONArray(id-1).getString(0));
+                int count=0;
+                if(j>0)for(int k=(j-1)*25;k<25*j;k++)if(flag("done",k))count++;
+                Button option=button(choices,name+(id>0?"     "+count+"/25":""),false,()->{
+                    dialog.dismiss();group=id;picker.setText(name+"  ·  切换");here=id==0?0:(id-1)*25;search.setText("");refresh(false);
+                });
+                option.setTag(name);option.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
+                option.getLayoutParams().width=-1;
+                option.setBackground(bg(j==group?GREEN:PAPER));option.setTextColor(j==group?Color.WHITE:NAVY);
+            }
+            TextView empty=label(outer,"没有匹配的练习组，请试试组号或组名。",14,MUTED,false);
+            empty.setVisibility(View.GONE);
+            filter.addTextChangedListener(new TextWatcher(){
+                public void beforeTextChanged(CharSequence s,int st,int ct,int after){}
+                public void onTextChanged(CharSequence s,int st,int before,int ct){}
+                public void afterTextChanged(Editable editable){
+                    String q=normalize(editable.toString());
+                    boolean any=false,numeric=q.matches("[0-9]{1,2}");
+                    for(int x=0;x<choices.getChildCount();x++){
+                       View v=choices.getChildAt(x);
+                       boolean show=numeric?x==Integer.parseInt(q):normalize(v.getTag().toString()).contains(q);
+                       any|=show;v.setVisibility(show?View.VISIBLE:View.GONE);
+                    }
+                    area.scrollTo(0,0);empty.setVisibility(any?View.GONE:View.VISIBLE);
+                }
+            });
+            button(row(outer),"关闭",true,dialog::dismiss);
+            outer.setFocusableInTouchMode(true);outer.requestFocus();
+            dialog.setView(outer);dialog.show();
+            area.post(()->area.scrollTo(0,Math.max(0,choices.getChildAt(group).getTop()-dp(55))));
+            dialog.getWindow().setLayout((int)(activity.getResources().getDisplayMetrics().widthPixels*.93),(int)(activity.getResources().getDisplayMetrics().heightPixels*.78));
         }));
         index=label(body,"",13,GREEN,true);
         LinearLayout box=column();box.setPadding(dp(9),dp(10),dp(9),dp(10));box.setBackground(bg(NAVY));body.addView(box);
@@ -247,6 +281,22 @@ final class BasicPlayer {
             line.setText(m.optInt("progress")+"%   "+m.optString("message"));watch(id,line,round);
         }),1100);
     }
+    void settings()throws Exception{
+        stop();
+        String version=core.updates.action("status").getString("current");
+        AlertDialog sheet=new AlertDialog.Builder(activity).create();
+        LinearLayout content=column();content.setPadding(dp(15),dp(15),dp(15),dp(15));
+        label(content,"设置",22,NAVY,true);
+        label(content,"听读  ·  Android 基础模式  ·  v"+version,14,MUTED,false);
+        button(row(content),"同步学习数据",true,()->{sheet.dismiss();sync();});
+        button(row(content),"检查更新",true,()->{sheet.dismiss();updates();});
+        button(row(content),"使用说明与备份",true,()->new AlertDialog.Builder(activity)
+           .setTitle("使用说明").setMessage("搜索或选择分组后，轻触快女声、慢男声播放。点星标可在收藏页复习。朗读和作品保存在本机，卸载前请先同步或导出。")
+           .setPositiveButton("知道了",null).show());
+        button(row(content),"关闭",true,sheet::dismiss);
+        ScrollView pane=new ScrollView(activity);pane.addView(content);sheet.setView(pane);sheet.show();
+    }
+
     void updates()throws Exception{
         JSONObject spec=core.updates.action("status");
         if("idle".equals(spec.optString("status"))||"current".equals(spec.optString("status"))||"failed".equals(spec.optString("status")))core.updates.action("check");
