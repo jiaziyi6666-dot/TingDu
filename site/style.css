@@ -380,3 +380,64 @@ html[data-type-size=xl] #liveText p{font-size:36px}
  .group-panel .choices{min-height:68px}
 }
 @media(prefers-reduced-motion:reduce){.panel[open]{animation:none}}
+
+/* The route picker shares the update dialog so switching never destroys its download job. */
+.route-summary,.route-item button[data-source]{display:flex;align-items:center;width:100%;justify-content:flex-start;text-align:left;white-space:normal}
+.route-summary{margin-top:14px;padding:10px 13px;min-height:52px;gap:9px;border-radius:13px;border:1px solid #cce7dd;background:#edf8f3;color:var(--teal);font-size:14px}
+.route-summary span,.route-label{flex:1;min-width:0;overflow-wrap:anywhere}
+.route-summary b{font-size:13px;white-space:nowrap}
+.route-summary svg.right{width:14px}
+.route-list{border:1px solid var(--line);border-radius:15px;overflow:hidden}
+.route-item{display:flex;align-items:center;background:white}
+.route-item+.route-item{border-top:1px solid #e3ece9}
+.route-item button[data-source]{min-height:65px;border-radius:0;padding:11px 13px;gap:12px;font-size:15px}
+.route-item i{display:flex;justify-content:center;align-items:center;background:#f2f5f3;color:#55757a;border-radius:11px;width:34px;height:34px}
+.route-selected{background:#eaf7f1;color:#036b60}
+.route-selected i{background:#0a766a;color:#fff}
+.route-label b,.route-label small,.route-value small,.route-value b{display:block}
+.route-label small{margin-top:2px;line-height:1.4;font-size:12px}
+.route-value{white-space:nowrap;display:block;text-align:right}
+.route-value b{color:#05685c;font-size:12px}
+.route-value small{font-size:13px;font-variant-numeric:tabular-nums}
+.route-item .route-remove{width:35px;padding:0;min-height:48px}
+.route-item .route-remove svg{width:16px}
+#modalBody .route-tips,#modalBody .route-intro{font-size:13px;color:var(--dim);line-height:1.65}
+#modalBody .route-error,#upSlow{color:#874514;font-size:14px}
+.custom-route{margin-top:12px}
+.custom-route summary{font-size:14px;color:var(--teal);font-weight:600;cursor:pointer;line-height:36px}
+.custom-route>div{display:flex;gap:8px}
+.custom-route input{flex:1;min-width:0}
+.up-progress{margin:12px 0;border:1px solid var(--line);border-radius:13px;background:#fff;padding:13px 14px;font-variant-numeric:tabular-nums}
+.up-progress .meter{margin:10px 0;height:7px}
+.up-progress span{font-size:13px;color:var(--dim)}
+#upSlow{margin-top:9px}
+#routeLabel{overflow:hidden;text-overflow:ellipsis;max-width:44%}
+@media(max-width:490px){
+ .route-item button[data-source]{padding:9px 10px;gap:9px;font-size:14px}
+ .route-item i{width:29px;height:29px;border-radius:9px}
+ .route-item i svg{width:18px}
+ .route-value small,.route-label small{font-size:11px}
+ #modalBody .update-actions{margin-top:14px}
+ .route-summary{padding:8px 10px;gap:6px}
+ #modalBody .route-intro,#modalBody .route-tips{margin:10px 0}
+ .release-top{margin:10px 0 14px;padding:11px}
+ .release-top img{width:37px;height:37px}
+ .update-notes{font-size:14px;line-height:1.62}
+}
+@media(max-width:365px){.route-item i,.route-summary svg.globe{display:none}.route-summary svg.right{width:12px}.route-label small{font-size:11px}}
+@supports not (width: min(1px,2px)){
+ .route-item i,.route-summary svg.globe{margin-right:7px}
+ .route-value{margin-left:6px}
+ .custom-route input{margin-right:7px}
+}
+
+
+#modalBody .route-list~.update-actions{margin-top:12px}
+.route-intro+.up-progress{margin:8px 0 12px;padding:8px 10px}
+.route-intro+.up-progress .meter{margin:6px 0}
+@media(max-width:490px){
+ #modalBody .route-item button[data-source]{padding:7px 9px;min-height:54px}
+ #modalBody .route-tips{line-height:1.5;font-size:12px}
+ #modalBody .route-intro{font-size:13px;line-height:1.5}
+ #modalBody .route-intro+.up-progress~.route-tips{display:none}
+}

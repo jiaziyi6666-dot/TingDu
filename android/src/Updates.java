@@ -17,8 +17,7 @@ import java.nio.file.StandardCopyOption;
 import java.security.*;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.*;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.*;
 import javax.net.ssl.HttpsURLConnection;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -47,6 +46,8 @@ final class Updates {
         try (InputStream in=app.context.getAssets().open("site/release.json")) {
             cfg=new JSONObject(new String(Core.bytes(in,8192),Core.utf));
         }
+        prefs=app.context.getSharedPreferences("update-sources",0);
+        loadSources();
         target=UpdateProvider.file(app.context);
         // Discard the old downloaded package after a successful installation.
         if (target.isFile()) {
@@ -75,36 +76,113 @@ final class Updates {
         }
         return 0;
     }
-    private HttpsURLConnection connect(String source,long offset,int timeout) throws Exception {
-        URL url=new URL(source);
-        for(int hop=0;hop<6;hop++){
-            checkCancel();
-            if (!"https".equals(url.getProtocol()) || !Arrays.asList(HOSTS).contains(url.getHost().toLowerCase(Locale.US))
-                || url.getUserInfo()!=null || (url.getPort()!=-1 && url.getPort()!=443))
-                throw new Bad("下载地址不属于受信任的 GitHub 发行服务。");
-            HttpsURLConnection c=(HttpsURLConnection)url.openConnection();
-            open=c;
-            c.setInstanceFollowRedirects(false); c.setUseCaches(false);
-            c.setConnectTimeout(12000); c.setReadTimeout(timeout);
-            c.setRequestProperty("User-Agent","TingDu-Android/"+cfg.getString("version"));
-            c.setRequestProperty("Accept-Encoding","identity");
-            if(offset>0)c.setRequestProperty("Range","bytes="+offset+"-");
-            int result=c.getResponseCode();
-            if(result==301||result==302||result==303||result==307||result==308){
-                String dest=c.getHeaderField("Location");
-                c.disconnect();if(dest==null)throw new IOException();
-                url=new URL(url,dest);
-            }else return c;
+    private static final String DIRECT="github", AUTO="auto";
+    private final ArrayList<String> mirrors=new ArrayList<>(),extra=new ArrayList<>();
+    private final Map<String,JSONObject> scores=new HashMap<>();
+    private final android.content.SharedPreferences prefs;
+    private final ExecutorService pool=Executors.newFixedThreadPool(8);
+    private volatile boolean testing, probing, switching;
+    private volatile String preferred=AUTO, current="", connecting="", checkedVia="";
+    private volatile long revision, speed, lastTick;
+    private volatile JSONObject measured;
+    private static class Switched extends IOException {}
+    private synchronized List<String> sources(){
+        List<String> ids=new ArrayList<>();
+        ids.add(DIRECT);ids.addAll(mirrors);ids.addAll(extra);
+        return ids;
+    }
+    private String customHost(String name)throws Bad {
+        name=name.trim().toLowerCase(Locale.ROOT).replaceFirst("^https://","").replaceFirst("/+$","");
+        if(name.length()>253||!name.matches("(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}")
+           ||Arrays.asList(HOSTS).contains(name)||mirrors.contains(name)
+           ||name.matches(".*\\.(internal|local|localhost|lan|home|arpa)"))
+            throw new Bad("请填写公共 HTTPS 镜像域名，不含路径、端口或凭据。");
+        return name;
+    }
+    private void loadSources()throws Exception{
+        JSONArray defaults=cfg.getJSONArray("mirrors");
+        for(int i=0;i<defaults.length();i++)mirrors.add(defaults.getString(i));
+        for(String name:prefs.getString("custom","").split(",")){
+            try{if(extra.size()<4&&!extra.contains(name))extra.add(customHost(name));}catch(Bad ignored){}
         }
-        throw new IOException("redirect limit");
+        String p=prefs.getString("source",AUTO);
+        preferred=sources().contains(p)?p:AUTO;
     }
-    private byte[] get(String source,int max) throws Exception {
-        HttpsURLConnection c=connect(source,0,14000);
-        try {
+    private void saveSources(){
+        prefs.edit().putString("source",preferred).putString("custom",String.join(",",extra)).apply();
+    }
+    private void disconnect(){
+        HttpsURLConnection c=open;
+        if(c!=null)new Thread(c::disconnect,"TingDu-stop-source").start();
+    }
+    private void choose(String id)throws Exception{
+        if(!AUTO.equals(id)&&!sources().contains(id))throw new Bad("请选择已有线路。");
+        if(id.equals(preferred)&&(AUTO.equals(id)||id.equals(current)))return;
+        preferred=id;saveSources();
+        if(AUTO.equals(id)&&measured!=null&&!testing&&status.matches("available|downloading|failed|current")){
+            startTest();
+        }else if(!id.equals(current)||switching)requestSwitch();
+    }
+    private void requestSwitch(){
+        if(status.equals("downloading")&&received<release.optJSONObject("assets").optJSONObject(APK).optLong("size")){
+            revision++;switching=true;message="正在切换线路，已下载的数据会保留。";
+            disconnect();
+        }
+    }
+    private void guard(long rev)throws IOException{
+        if(rev<0){
+            if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+            return;
+        }
+        checkCancel();
+        if(revision!=rev)throw new Switched();
+    }
+    private HttpsURLConnection connect(String id,String source,long offset,long end,int timeout,long rev)throws Exception{
+        boolean gh=DIRECT.equals(id);
+        if(!gh&&!mirrors.contains(id)){
+            for(InetAddress a:InetAddress.getAllByName(customHost(id))){
+                if(a.isLoopbackAddress()||a.isAnyLocalAddress()||a.isLinkLocalAddress()||a.isSiteLocalAddress()||
+                   a.isMulticastAddress()||(a instanceof Inet6Address&&(a.getAddress()[0]&0xfe)==0xfc))
+                    throw new Bad("自定义镜像必须使用公网地址。");
+            }
+        }
+        URL url=new URL(gh?source:"https://"+id+"/"+source);
+        for(int hop=0;hop<6;hop++){
+            guard(rev);
+            String host=url.getHost().toLowerCase(Locale.US);
+            if(!"https".equals(url.getProtocol())||!(gh?Arrays.asList(HOSTS).contains(host):host.equals(id))
+                ||url.getUserInfo()!=null||(url.getPort()!=-1&&url.getPort()!=443))
+                throw new Bad("下载地址或重定向不在所选线路内。");
+            HttpsURLConnection c=(HttpsURLConnection)url.openConnection();
+            if(rev>=0)open=c;
+            boolean keep=false;
+            try{
+                c.setInstanceFollowRedirects(false);c.setUseCaches(false);
+                c.setConnectTimeout(Math.min(9500,timeout));c.setReadTimeout(timeout);
+                c.setRequestProperty("User-Agent","TingDu-Android/"+cfg.getString("version"));
+                c.setRequestProperty("Accept-Encoding","identity");
+                if(offset>0||end>=0)c.setRequestProperty("Range","bytes="+offset+"-"+(end<0?"":String.valueOf(end)));
+                int result=c.getResponseCode();
+                guard(rev);
+                if(result==301||result==302||result==303||result==307||result==308){
+                    String dest=c.getHeaderField("Location");
+                    if(dest==null)throw new IOException();
+                    url=new URL(url,dest);
+                }else{keep=true;return c;}
+            }finally{if(!keep)c.disconnect();}
+        }
+        throw new IOException("跳转次数过多。");
+    }
+    private byte[] get(String id,String source,int max)throws Exception{
+        HttpsURLConnection c=connect(id,source,0,-1,9000,-1);
+        try{
             if(c.getResponseCode()!=200)throw new IOException("HTTP "+c.getResponseCode());
-            try (InputStream in=c.getInputStream()){return Core.bytes(in,max);}
-        } finally { c.disconnect(); open=null; }
+            try(InputStream input=c.getInputStream()){return Core.bytes(input,max);}
+        }finally{c.disconnect();}
     }
+
+
+
     private JSONObject verify(byte[] data) throws Bad {
         try{
             JSONObject wrapper=new JSONObject(new String(data,Core.utf));
@@ -121,32 +199,123 @@ final class Updates {
             JSONObject item=r.getJSONObject("assets").getJSONObject(APK);
             if(item.getLong("size")<=0||item.getLong("size")>=2147483648L
                ||!item.getString("sha256").matches("[a-f0-9]{64}")||r.getInt("code")<1)throw new GeneralSecurityException();
+            if(item.has("blocks")||item.has("blockSize")||item.has("sample")){
+                int unit=item.getInt("blockSize");JSONArray digests=item.getJSONArray("blocks");
+                if(unit<65536||unit>8388608||digests.length()!=(item.getLong("size")+unit-1)/unit
+                    ||!item.getString("sample").matches("[a-f0-9]{64}"))throw new GeneralSecurityException();
+                for(int i=0;i<digests.length();i++)if(!digests.getString(i).matches("[a-f0-9]{64}"))throw new GeneralSecurityException();
+            }
             r.getJSONArray("notes");
             compare(r.getString("version"),cfg.getString("version"));
             return r;
         }catch(Exception e){throw new Bad("版本清单签名或格式校验失败，已停止更新。");}
     }
-    private void check() throws Exception {
-        JSONObject r;
-        try{r=verify(get(BASE+"/latest/download/"+MANIFEST,65536));}
+    private JSONObject latest(String id)throws Exception{
+        try{return verify(get(id,BASE+"/latest/download/"+MANIFEST,65536));}
         catch(IOException e){
-            checkCancel();
-            JSONObject v=new JSONObject(new String(get(API,1048576),Core.utf));
+            if(!DIRECT.equals(id))throw e;
+            JSONObject v=new JSONObject(new String(get(id,API,1048576),Core.utf));
             if(v.getBoolean("draft")||v.getBoolean("prerelease"))throw new Bad("暂未找到稳定版。");
             String tag=v.getString("tag_name");
             if(!tag.startsWith("v"))throw new Bad("版本标签无效。");
             compare(tag.substring(1),cfg.getString("version"));
-            r=verify(get(BASE+"/download/"+tag+"/"+MANIFEST,65536));
+            JSONObject r=verify(get(id,BASE+"/download/"+tag+"/"+MANIFEST,65536));
             if(!tag.equals("v"+r.getString("version")))throw new Bad("发行版标签与签名清单不匹配。");
+            return r;
         }
-        checkCancel();
-        if(compare(r.getString("version"),cfg.getString("version"))<=0){
-            release=null;status="current";return;
-        }
-        if(r.getInt("code")<=cfg.getInt("code"))throw new Bad("新版的安卓构建号过低，无法覆盖安装。");
-        release=r;
-        status="available";
     }
+    private static long interval(HttpsURLConnection c,long start,long total,long last)throws Exception{
+        String enc=c.getContentEncoding();
+        if(enc!=null&&!enc.equalsIgnoreCase("identity"))throw new Bad("该线路改变了文件编码。");
+        long end=total-1;
+        if(start>0||last>=0||c.getResponseCode()!=200){
+            String header=c.getHeaderField("Content-Range");
+            if(c.getResponseCode()!=206||header==null)throw new Bad("该线路不支持断点续传。");
+            java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?i)bytes ([0-9]+)-([0-9]+)/([0-9]+)").matcher(header.trim());
+            if(!m.matches())throw new Bad("续传位置无效。");
+            end=Long.parseLong(m.group(2));
+            if(Long.parseLong(m.group(1))!=start||Long.parseLong(m.group(3))!=total
+                ||end<start||end>=total||(last>=0&&end!=last))throw new Bad("续传位置或大小不符。");
+        }
+        if(c.getContentLengthLong()>=0&&c.getContentLengthLong()!=end-start+1)throw new Bad("线路返回的长度有误。");
+        return end+1;
+    }
+    private static long now(){return android.os.SystemClock.elapsedRealtime();}
+    private static String assetUrl(JSONObject r)throws Exception{return BASE+"/download/v"+r.getString("version")+"/"+APK;}
+    private JSONObject probe(String id,JSONObject r)throws Exception{
+        JSONObject item=r.getJSONObject("assets").getJSONObject(APK);
+        long total=item.getLong("size"),start=total/2,last=Math.min(total,start+65536)-1;
+        long began=now();
+        HttpsURLConnection c=connect(id,assetUrl(r),start,last,9000,-1);
+        try{
+            interval(c,start,total,last);
+            try(InputStream in=c.getInputStream()){
+                byte[] data=Core.bytes(in,(int)(last-start+1));
+                if(data.length!=last-start+1||item.has("sample")&&
+                   !Sync.hex(MessageDigest.getInstance("SHA-256").digest(data)).equals(item.getString("sample")))
+                    throw new Bad("测速数据不符。");
+                long ms=Math.max(1,now()-began);
+                return new JSONObject().put("speed",data.length*1000L/ms).put("latency",ms).put("status","ok");
+            }
+        }finally{c.disconnect();}
+    }
+    // Each worker owns its connection. Never let a stale probe replace a newer result.
+    private Map<String,JSONObject> race(List<String> ids,JSONObject r,boolean background,int grace)throws Exception{
+        CompletionService<Map.Entry<String,JSONObject>> jobs=new ExecutorCompletionService<>(pool);
+        List<Future<?>> tasks=new ArrayList<>();
+        Map<String,JSONObject> result=new LinkedHashMap<>();
+        for(String id:ids){
+            tasks.add(jobs.submit(()->{
+                JSONObject answer;
+                try{answer=r==null?latest(id):probe(id,r);}
+                catch(Exception ex){answer=new JSONObject().put("status",ex instanceof Bad?"invalid":"offline");}
+                return new AbstractMap.SimpleImmutableEntry<>(id,answer);
+            }));
+        }
+        long until=now()+(r==null?17000:15000);
+        try{
+            while(result.size()<ids.size()&&now()<until){
+                if(!background)checkCancel();
+                Future<Map.Entry<String,JSONObject>> f=jobs.poll(150,TimeUnit.MILLISECONDS);
+                if(f==null)continue;
+                Map.Entry<String,JSONObject> item=f.get();JSONObject data=item.getValue();
+                result.put(item.getKey(),data);
+                if(r==null?data.has("version"):data.has("speed")){
+                    until=Math.min(until,now()+grace);
+                }
+            }
+        }finally{for(Future<?> t:tasks)t.cancel(true);}
+        return result;
+    }
+    private void measure(List<String> ids,JSONObject r,boolean background,int grace)throws Exception{
+        Map<String,JSONObject> result=race(ids,r,background,grace);
+        synchronized(this){
+            for(String id:ids)scores.put(id,result.containsKey(id)?result.get(id):new JSONObject().put("status","offline"));
+        }
+    }
+    private void check(boolean all)throws Exception{
+        String selected=preferred;
+        List<String> ids=all||AUTO.equals(selected)?sources():Collections.singletonList(selected);
+        Map<String,JSONObject> responses=race(ids,null,false,2500);
+        JSONObject r=null;
+        for(Map.Entry<String,JSONObject> answer:responses.entrySet()){
+            JSONObject v=answer.getValue();
+            if(v.has("version")&&(r==null||compare(v.getString("version"),r.getString("version"))>0)){
+                r=v;checkedVia=answer.getKey();
+            }
+        }
+        if(r==null)throw new Bad("未取得可信的版本清单，请切换下载源后重试。");
+        int diff=compare(r.getString("version"),cfg.getString("version"));
+        if(diff<0)throw new Bad("线路中的清单比本机版本旧，请更换线路或稍后重试。");
+        if(diff>0&&r.getInt("code")<=cfg.getInt("code"))throw new Bad("新版构建号过低。");
+        checkCancel();measured=r;probing=true;
+        measure(ids,r,false,all?8000:3500);
+        checkCancel();probing=false;
+        if(diff==0){release=null;status="current";return;}
+        release=r;received=part().length();status="available";
+    }
+
+
     private JSONObject artifact() throws Exception {return release.getJSONObject("assets").getJSONObject(APK);}
     private String hash(File f)throws Exception{
         MessageDigest md=MessageDigest.getInstance("SHA-256");
@@ -173,47 +342,148 @@ final class Updates {
         if(from==null||from.length!=1||!Arrays.equals(from,to))
             throw new Bad("安装签名不同，无法覆盖当前应用。请保留原应用和学习记录。");
     }
-    private void download()throws Exception{
-        long total=artifact().getLong("size");
-        if(target.isFile()&&target.length()==total&&hash(target).equals(artifact().getString("sha256"))){
-            validate(target);received=total;status="ready";return;
+    private File part()throws Exception{
+        return new File(app.context.getCacheDir(),artifact().getString("sha256")+".part");
+    }
+    private synchronized String pick(Set<String> failed,String previous){
+        if(!AUTO.equals(preferred)){
+            if(!failed.contains(preferred))return preferred;
+            if(previous!=null&&!failed.contains(previous))return previous;
+            return null;
         }
-        File part=new File(app.context.getCacheDir(),artifact().getString("sha256")+".part");
-        if(part.length()>total)part.delete();
-        if(app.context.getCacheDir().getUsableSpace()<total-part.length()+40000000L)
-            throw new Bad("手机空间不足，请腾出空间再下载。");
-        String url=BASE+"/download/v"+release.getString("version")+"/"+APK;
-        for(int attempt=0;attempt<3&&part.length()<total;attempt++){
-            checkCancel();
-            long at=part.length();received=at;
-            try{
-                HttpsURLConnection c=connect(url,at,35000);
-                int result=c.getResponseCode();
-                if(result==416&&at>0){part.delete();continue;}
-                if(result==200){received=0;at=0;}
-                else if(result==206){
-                    String interval=c.getHeaderField("Content-Range");
-                    if(interval==null||!interval.startsWith("bytes "+at+"-"))throw new Bad("服务器返回了错误的续传位置。");
-                }else throw new IOException("HTTP "+result);
-                try(InputStream in=c.getInputStream();OutputStream file=new BufferedOutputStream(new FileOutputStream(part,at!=0))){
-                    byte[] buf=new byte[131072];int n;
-                    while((n=in.read(buf))!=-1){
-                        checkCancel();if(received+n>total)throw new Bad("下载大小异常。");
-                        file.write(buf,0,n);received+=n;
+        long best=-1;String winner=null;
+        for(String s:sources()){
+            long rate=scores.containsKey(s)?scores.get(s).optLong("speed"):0;
+            if(!failed.contains(s)&&rate>best){best=rate;winner=s;}
+        }
+        return winner;
+    }
+    private void verifyPrefix(File f,int block,JSONArray blocks)throws Exception{
+        if(!f.exists()||blocks==null)return;
+        MessageDigest hash=MessageDigest.getInstance("SHA-256");
+        try(RandomAccessFile prefix=new RandomAccessFile(f,"rw")){
+            byte[] buf=new byte[65536];
+            for(int i=0;i<blocks.length();i++){
+                checkCancel();long start=(long)i*block;
+                long n=Math.min(block,artifact().getLong("size")-start);
+                if(start+n>prefix.length())break;
+                while(n>0){
+                    int k=(int)Math.min(n,buf.length);
+                    prefix.readFully(buf,0,k);hash.update(buf,0,k);n-=k;
+                }
+                if(!Sync.hex(hash.digest()).equals(blocks.getString(i))){
+                    prefix.setLength(start);
+                    return;
+                }
+            }
+        }
+    }
+    private void transfer(String src,long stamp,File file,long total,int block,JSONArray blocks)throws Exception{
+        long at=file.length(),saved=at;
+        HttpsURLConnection c=connect(src,assetUrl(release),at,-1,15000,stamp);
+        try{
+            int result=c.getResponseCode();
+            if(result>=400&&result!=416)throw new IOException("HTTP "+result);
+            long limit=interval(c,at,total,-1);
+            synchronized(this){
+                guard(stamp);current=src;connecting="";switching=false;
+                message=(AUTO.equals(preferred)||preferred.equals(src))?"":"所选线路暂不可用，已回到原线路续传。";
+            }
+            // A single writer owns the saved prefix. An incompatible response never opens it for writing.
+            try(InputStream in=new BufferedInputStream(c.getInputStream(),65536);RandomAccessFile out=new RandomAccessFile(file,"rw")){
+                if(out.length()!=at)throw new Bad("暂存文件大小已变化。");
+                byte[] buf=new byte[65536];
+                MessageDigest hash=MessageDigest.getInstance("SHA-256");
+                if(blocks!=null&&at%block!=0){
+                    out.seek(at-at%block);
+                    while(out.getFilePointer()<at){
+                        int k=(int)Math.min(buf.length,at-out.getFilePointer());
+                        out.readFully(buf,0,k);hash.update(buf,0,k);
                     }
                 }
-                if(received!=total)throw new IOException("interrupted");
-            }catch(IOException e){
-                checkCancel();if(attempt==2)throw e;Thread.sleep(1000L*(1+attempt));
-            }finally{if(open!=null)open.disconnect();open=null;}
+                long last=at,tick=now();
+                out.seek(at);
+                while(at<limit){
+                    guard(stamp);
+                    int max=(int)Math.min(buf.length,limit-at);
+                    if(blocks!=null)max=(int)Math.min(max,block-at%block);
+                    int n=in.read(buf,0,max);
+                    guard(stamp);
+                    if(n<=0)throw new EOFException();
+                    if(blocks!=null){
+                        hash.update(buf,0,n);
+                        if((at+n)%block==0||at+n==total){
+                            int idx=(int)(at/block);
+                            if(!Sync.hex(hash.digest()).equals(blocks.getString(idx))){
+                                out.setLength(Math.max(saved,(long)idx*block));
+                                received=out.length();
+                                throw new Bad("分块校验失败，保留已验证的数据。");
+                            }
+                        }
+                    }
+                    out.write(buf,0,n);at+=n;received=at;
+                    long ms=now()-tick;
+                    if(ms>=500){speed=(at-last)*1000/ms;last=at;lastTick=tick=now();}
+                }
+            }
+        }finally{c.disconnect();open=null;}
+    }
+    private void download()throws Exception{
+        JSONObject item=artifact();
+        long total=item.getLong("size");
+        if(target.isFile()&&target.length()==total&&hash(target).equals(item.getString("sha256"))){
+            validate(target);received=total;status="ready";return;
+        }
+        File partial=part();
+        if(partial.length()>total)throw new Bad("暂存文件大小异常，已停止写入。");
+        int block=item.optInt("blockSize");
+        JSONArray blocks=item.optJSONArray("blocks");
+        verifyPrefix(partial,block,blocks);received=partial.length();
+        if(app.context.getCacheDir().getUsableSpace()<total-received+40000000L)
+            throw new Bad("手机空间不足，请腾出空间再下载。");
+        Set<String> failed=new HashSet<>();
+        String previous=null;
+        long generation=revision;
+        while(partial.length()<total){
+            checkCancel();
+            long stamp;String src;
+            synchronized(this){
+                stamp=revision;
+                if(generation!=stamp){failed.clear();generation=stamp;}
+                src=pick(failed,previous);
+                if(src==null)throw new Bad("线路暂时不可用，已保留下载进度。请换源后继续下载。");
+                connecting=src;speed=0;
+            }
+            try{
+                transfer(src,stamp,partial,total,block,blocks);
+                previous=src;
+            }catch(Exception e){
+                checkCancel();
+                if(stamp!=revision){
+                    if(!current.isEmpty())previous=current;
+                    continue;
+                }
+                if(e instanceof IOException&&String.valueOf(e.getMessage()).contains("ENOSPC"))throw new Bad("手机空间不足。");
+                failed.add(src);
+                synchronized(this){
+                    scores.put(src,new JSONObject().put("status",e instanceof Bad?"invalid":"offline"));
+                    switching=true;message="线路中断，正在尝试续传。";speed=0;
+                }
+            }finally{
+                HttpsURLConnection conn=open;if(conn!=null)conn.disconnect();open=null;
+            }
         }
         checkCancel();
-        if(!part.isFile()||part.length()!=total||!hash(part).equals(artifact().getString("sha256"))){
-            part.delete();throw new Bad("更新文件校验失败，请重新下载。");
+        if(partial.length()!=total||!hash(partial).equals(item.getString("sha256"))){
+            if(blocks==null)Files.move(partial.toPath(),new File(app.context.getCacheDir(),"invalid-update").toPath(),StandardCopyOption.REPLACE_EXISTING);
+            throw new Bad("完整文件校验失败，已停止安装。请换源重试。");
         }
-        Files.move(part.toPath(),target.toPath(),StandardCopyOption.REPLACE_EXISTING);
-        validate(target);received=total;status="ready";
+        checkCancel();
+        Files.move(partial.toPath(),target.toPath(),StandardCopyOption.REPLACE_EXISTING);
+        validate(target);status="ready";message="";
     }
+
+
     private void install()throws Exception{
         if(app.busy()||app.sync.busy())throw new Bad("请先等待生成和同步任务完成。");
         validate(target);
@@ -245,39 +515,84 @@ final class Updates {
     }
     private void job(String action){
         try{
-            if(action.equals("check"))check();
+            if(action.equals("check")||action.equals("test"))check(action.equals("test"));
             else if(action.equals("download"))download();
             else install();
         }catch(Exception e){
-            if(cancelled)status=release==null?"idle":"available";
-            else{
-                retry=action.equals("check")?"check":action.equals("install")&&target.isFile()?"install":"download";
-                message=e instanceof Bad?e.getMessage():"连接 GitHub 失败或下载中断，请检查网络后重试。离线练习不受影响。";
+            if(!cancelled){
+                retry=action.equals("download")?"download":action.equals("install")&&target.isFile()?"install":"check";
+                message=e instanceof Bad?e.getMessage():"线路中断，请更换下载源后重试。离线练习不受影响。";
                 status="failed";
             }
         }finally{
-            if(open!=null)open.disconnect();
-            open=null;
+            HttpsURLConnection c=open;if(c!=null)c.disconnect();open=null;
             synchronized(this){
-                if(cancelled){status=release==null?"idle":"available";message="已取消，可稍后继续。";}
-                running=false;
+                if(cancelled){
+                    status=action.equals("download")&&release!=null?"available":"idle";
+                    message=action.equals("download")?"已暂停，保留下载进度。":"已取消检查。";
+                }
+                if(action.equals("download")&&!status.equals("ready")&&release!=null){
+                    try{received=part().length();}catch(Exception ignored){}
+                }
+                probing=false;switching=false;connecting="";speed=0;running=false;
             }
         }
     }
-    synchronized JSONObject action(String op)throws Exception{
-        if(op.equals("cancel")&&(status.equals("checking")||status.equals("downloading"))){
-            status="cancelling";cancelled=true;
-            HttpsURLConnection con=open;if(con!=null)new Thread(con::disconnect).start();
-        }else if(!running&&(op.equals("check")||op.equals("download")||op.equals("install"))){
-            if(op.equals("check")){status="checking";release=null;received=0;}
-            else if(release==null)throw new IOException("请先检查更新。");
-            else if(op.equals("download")){status="downloading";received=0;}
-            else{if(!target.isFile())throw new IOException("请先重新下载更新包。");status="preparing";}
+    private void startTest(){
+        testing=true;JSONObject snapshot=measured;
+        List<String> ids=sources();
+        new Thread(()->{
+            try{
+                measure(ids,snapshot,true,8000);
+                synchronized(this){
+                    String top=pick(Collections.emptySet(),null);
+                    if(AUTO.equals(preferred)&&!switching&&top!=null&&!top.equals(current)&&scores.containsKey(top)
+                       &&scores.get(top).optLong("speed")>0)requestSwitch();
+                }
+            }catch(Exception ignored){}
+            finally{testing=false;}
+        },"TingDu-speed").start();
+    }
+    synchronized JSONObject action(String op)throws Exception{return action(op,new JSONObject());}
+    synchronized JSONObject action(String op,JSONObject input)throws Exception{
+        if(op.equals("source")){
+            choose(input.getString("source"));
+        }else if(op.equals("addSource")||op.equals("removeSource")){
+            if(running||testing)throw new Bad("请在测速或下载结束后编辑线路。");
+            String name=customHost(input.getString("source"));
+            if(op.equals("addSource")){
+                if(extra.size()>=4||sources().contains(name))throw new Bad("线路已存在或超过 4 个自定义镜像。");
+                extra.add(name);
+            }else if(extra.remove(name)){
+                if(preferred.equals(name))preferred=AUTO;
+                scores.remove(name);
+            }
+            saveSources();
+        }else if(op.equals("cancel")&&(status.equals("checking")||status.equals("downloading"))){
+            status="cancelling";cancelled=true;disconnect();
+        }else if(op.equals("test")&&measured!=null&&!testing&&!status.matches("checking|preparing|cancelling|installing")){
+            startTest();
+        }else if(!running&&op.matches("check|test|download|install")&&(!testing||op.matches("download|install"))){
+            if(op.equals("check")||op.equals("test")){
+                status="checking";release=null;measured=null;received=0;scores.clear();checkedVia="";current="";
+            }else if(release==null)throw new IOException("请先检查更新。");
+            else if(op.equals("download")){status="downloading";received=part().length();}
+            else{if(!target.isFile()||!status.matches("ready|permission|installing|failed"))throw new IOException("请先重新下载更新包。");status="preparing";}
             running=true;cancelled=false;message="";
             executor.submit(()->job(op));
         }
+        JSONArray list=new JSONArray();
+        for(String id:sources()){
+            JSONObject s=scores.get(id);
+            list.put(new JSONObject().put("id",id).put("custom",extra.contains(id))
+                .put("status",s==null?"":s.optString("status")).put("speed",s==null?0:s.optLong("speed"))
+                .put("latency",s==null?0:s.optLong("latency")));
+        }
         JSONObject obj=new JSONObject().put("platform","android").put("current",cfg.getString("version"))
-            .put("status",status).put("retry",retry).put("message",message).put("received",received);
+            .put("status",status).put("retry",retry).put("message",message).put("received",received)
+            .put("source",preferred).put("using",current).put("connecting",connecting).put("sources",list)
+            .put("testing",testing).put("probing",probing).put("switching",switching)
+            .put("checkedVia",checkedVia).put("speed",now()-lastTick>2000?0:speed);
         JSONObject rel=release;
         if(rel!=null)obj.put("latest",rel.getString("version")).put("notes",rel.getJSONArray("notes"))
             .put("size",rel.getJSONObject("assets").getJSONObject(APK).getLong("size"));

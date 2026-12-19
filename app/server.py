@@ -53,7 +53,7 @@ class Handler(BaseHTTPRequestHandler):
                 op=data.get('action','status')
                 if op=='install' and (produce.info() or getattr(sys.modules.get('pairing'),'wifi',None)):
                     raise ValueError('请等待生成或设备同步完成，再安装更新。')
-                result=updates.action(op,updates.dispatch)
+                result=updates.action(op,updates.dispatch,data)
             elif act=='boot':result=bootstrap()
             elif updates.dispatched:raise ValueError('软件正在重启，请稍候。')
             elif act=='ping':result={'ok':True}

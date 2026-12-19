@@ -290,6 +290,7 @@ final class BasicPlayer {
         label(content,"听读  ·  Android 基础模式  ·  v"+version,14,MUTED,false);
         button(row(content),"同步学习数据",true,()->{sheet.dismiss();sync();});
         button(row(content),"检查更新",true,()->{sheet.dismiss();updates();});
+        button(row(content),"下载源",true,this::showSources);
         button(row(content),"使用说明与备份",true,()->new AlertDialog.Builder(activity)
            .setTitle("使用说明").setMessage("搜索或选择分组后，轻触快女声、慢男声播放。点星标可在收藏页复习。朗读和作品保存在本机，卸载前请先同步或导出。")
            .setPositiveButton("知道了",null).show());
@@ -299,19 +300,104 @@ final class BasicPlayer {
 
     void updates()throws Exception{
         JSONObject spec=core.updates.action("status");
-        if("idle".equals(spec.optString("status"))||"current".equals(spec.optString("status"))||"failed".equals(spec.optString("status")))core.updates.action("check");
-        watchUpdate();
+        if(spec.optString("status").matches("idle|current|failed")&&!"download".equals(spec.optString("retry")))
+            core.updates.action("check");
+        showUpdateWindow();
     }
-    void watchUpdate()throws Exception{
-        if(closed)return;
-        JSONObject d=core.updates.action("status");String status=d.optString("status");
-        if(core.updates.busy()||"preparing".equals(status)){main.postDelayed(()->call(this::watchUpdate),750);return;}
-        AlertDialog.Builder b=new AlertDialog.Builder(activity).setTitle("软件更新 · "+d.optString("current"));
-        if(status.equals("available"))b.setMessage("找到新版 "+d.optString("latest")).setPositiveButton("下载",(x,i)->call(()->{core.updates.action("download");activity.tip("正在下载更新…");watchUpdate();}));
-        else if(status.equals("ready")||status.equals("permission"))b.setMessage("已完成下载与校验。").setPositiveButton("安装",(x,i)->call(()->core.updates.action("install")));
-        else b.setMessage(status.equals("current")?"已是最新正式版":d.optString("message","请稍后再试。"));
-        b.setNegativeButton("关闭",null).show();
+    private String sourceLabel(String id){
+        return "auto".equals(id)?"自动选择":"github".equals(id)?"GitHub 官方源":id;
     }
+    private static String units(long n){
+        return n<1048576?((n+1023)/1024)+" KB":String.format(Locale.ROOT,"%.1f MB",n/1048576.0);
+    }
+    private void showUpdateWindow()throws Exception{
+        AlertDialog dialog=new AlertDialog.Builder(activity).create();
+        LinearLayout pane=column();pane.setPadding(dp(13),dp(11),dp(13),dp(11));
+        ScrollView content=new ScrollView(activity);content.addView(pane);dialog.setView(content);
+        label(pane,"软件更新",21,NAVY,true);
+        TextView state=label(pane,"",15,NAVY,false);
+        ProgressBar bar=new ProgressBar(activity,null,android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(100);pane.addView(bar);
+        TextView speed=label(pane,"",14,GREEN,false);
+        TextView route=label(pane,"",14,MUTED,false);
+        Button change=button(row(pane),"选择下载源",true,this::showSources);
+        Button start=button(row(pane),"",true,()->{});
+        button(row(pane),"关闭",true,dialog::dismiss);
+        dialog.show();
+        Runnable poll=new Runnable(){
+            public void run(){
+                if(closed||!dialog.isShowing())return;
+                call(()->{
+                    JSONObject v=core.updates.action("status");
+                    String s=v.getString("status");
+                    boolean down=s.equals("downloading"), checking=s.equals("checking");
+                    boolean ready=s.matches("ready|permission|installing");
+                    long size=v.optLong("size"),received=v.optLong("received"),rate=v.optLong("speed");
+                    String latest=v.optString("latest");
+                    String txt=checking?(v.optBoolean("probing")?"正在测速…":"正在检查更新…"):
+                        s.equals("current")?"已是最新正式版":down?(v.optBoolean("switching")?"正在换源…":"正在下载更新"):
+                        ready?"下载和校验已完成":s.equals("available")?"找到新版本":s.equals("failed")?"更新未完成":
+                        s.equals("cancelling")?"正在保存进度…":s.equals("preparing")?"正在准备安装…":"检查更新";
+                    state.setText("听读 "+v.getString("current")+(latest.isEmpty()?"":"  →  "+latest)+"\n"+txt+
+                        (v.optString("message").isEmpty()?"":"\n"+v.optString("message")));
+                    bar.setVisibility(down?View.VISIBLE:View.GONE);
+                    bar.setProgress((int)(received*100/Math.max(size,1)));
+                    speed.setVisibility(size>0&&!ready?View.VISIBLE:View.GONE);
+                    speed.setText(units(received)+" / "+units(size)+(rate>0?"   "+units(rate)+"/s   剩余约 "+Math.max(1,(size-received)/rate)+" 秒":""));
+                    String active=v.optString("connecting");
+                    if(active.isEmpty())active=v.optString("using");
+                    route.setText("下载源  "+sourceLabel(down&&!active.isEmpty()?active:v.optString("source")));
+                    change.setText(down?"切换下载源":"选择下载源");
+                    change.setEnabled(!s.matches("cancelling|preparing|installing"));
+                    boolean download=s.equals("available")||s.equals("failed")&&"download".equals(v.optString("retry"));
+                    String op=checking||down?"cancel":ready?"install":download?"download":"check";
+                    start.setEnabled(!s.matches("cancelling|preparing|installing")&&!v.optBoolean("testing"));
+                    start.setText(down?"暂停下载":checking?"取消检查":ready?"安装新版":download?(received>0?"继续下载":"下载更新"):"重新检查");
+                    start.setOnClickListener(view->call(()->core.updates.action(op)));
+                });
+                main.postDelayed(this,500);
+            }
+        };
+        poll.run();
+    }
+    private void showSources()throws Exception{
+        AlertDialog dialog=new AlertDialog.Builder(activity).create();
+        LinearLayout pane=column();pane.setPadding(dp(14),dp(12),dp(14),dp(10));
+        ScrollView container=new ScrollView(activity);container.addView(pane);dialog.setView(container);
+        label(pane,"下载源",20,NAVY,true);
+        label(pane,"点选线路后保留进度。测速只读取公开安装包的少量数据。",13,MUTED,false);
+        LinearLayout list=column();pane.addView(list);
+        Button test=button(row(pane),"测速",true,()->core.updates.action("test"));
+        button(row(pane),"返回",true,dialog::dismiss);dialog.show();
+        Runnable poll=new Runnable(){
+            String last="";
+            public void run(){
+                if(closed||!dialog.isShowing())return;
+                call(()->{
+                    JSONObject state=core.updates.action("status");
+                    boolean checking=state.getString("status").equals("checking")||state.optBoolean("testing");
+                    test.setEnabled(!checking);test.setText(checking?"测速中…":"重新测速");
+                    JSONArray ids=state.getJSONArray("sources");
+                    String now=ids.toString()+state.getString("source");if(now.equals(last))return;
+                    last=now;list.removeAllViews();
+                    for(int i=-1;i<ids.length();i++){
+                        JSONObject item=i<0?new JSONObject():ids.getJSONObject(i);
+                        String id=item.optString("id","auto");
+                        boolean selected=state.getString("source").equals(id);
+                        String note=item.optLong("speed")>0?"  "+units(item.optLong("speed"))+"/s":item.optString("status").isEmpty()?"":"  暂不可用";
+                        Button option=button(row(list),(selected?"✓  ":"")+sourceLabel(id)+note,true,()->{
+                            core.updates.action("source",new JSONObject().put("source",id));dialog.dismiss();
+                        });
+                        if(selected){option.setBackground(bg(GREEN));option.setTextColor(Color.WHITE);}
+                    }
+                });
+                main.postDelayed(this,700);
+            }
+        };
+        poll.run();
+    }
+
+
     void sync()throws Exception{
         EditText address=new EditText(activity);address.setHint("电脑地址和端口");
         address.setText(core.sync.action("pairHosts",new JSONObject()).getJSONArray("hosts").optString(0));

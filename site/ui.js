@@ -5,6 +5,7 @@ const esc=t=>String(t==null?'':t).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const style=(node,state,cl='active')=>{node.classList.toggle(cl,state);node.setAttribute('aria-pressed',String(state))};
 const icons={
+globe:'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0ZM2.5 12h19M12 2.5c-5.5 4-5.5 15 0 19m0-19c5.5 4 5.5 15 0 19',
 settings:'M19.39 8.94 L20.09 10.13 L22.40 10.52 L22.40 13.48 L20.09 13.87 L19.39 15.06 L19.04 16.39 L20.40 18.30 L18.30 20.40 L16.39 19.04 L15.06 19.39 L13.87 20.09 L13.48 22.40 L10.52 22.40 L10.13 20.09 L8.94 19.39 L7.61 19.04 L5.70 20.40 L3.60 18.30 L4.96 16.39 L4.61 15.06 L3.91 13.87 L1.60 13.48 L1.60 10.52 L3.91 10.13 L4.61 8.94 L4.96 7.61 L3.60 5.70 L5.70 3.60 L7.61 4.96 L8.94 4.61 L10.13 3.91 L10.52 1.60 L13.48 1.60 L13.87 3.91 L15.06 4.61 L16.39 4.96 L18.30 3.60 L20.40 5.70 L19.04 7.61Z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
 right:'m9 5 7 7-7 7',
 down:'m5 9 7 7 7-7',
@@ -562,7 +563,8 @@ function versionRow(){
  $('deviceName').textContent=(platform==='android'?'Android':'Windows')+' 版 · 英语连读 1000 句';
  api('update',{action:'status'}).then(d=>{
   $('versionName').textContent='v'+d.current;
-  $('upLabel').textContent=d.status==='available'?'新版 '+d.latest:d.status==='ready'?'可安装':d.status==='downloading'?'下载中':d.status==='current'?'已是最新版':'GitHub';
+  $('upLabel').textContent=d.status==='available'?'新版 '+d.latest:d.status==='ready'?'可安装':d.status==='downloading'?'下载中':d.status==='current'?'已是最新版':'查看版本';
+  $('routeLabel').textContent=routeName(d.source);
  }).catch(()=>$('versionName').textContent='本机版');
 }
 const screens=['groupPanel','settingsPanel','modal'];
@@ -782,61 +784,112 @@ $('sync').onclick=async()=>{
 $('modal').addEventListener('close',()=>{clearTimeout(pairTimer);if(isPair){isPair=false;api('pairStop').catch(()=>{})}});
 
 
-// Updates are opt-in. Only a button press starts a request to the release service.
-let updateTimer=0, updateOpen=false, updateTicket=0, updateLast='';
+// Only explicit update actions contact the configured release services.
+let updateTimer=0, updateOpen=false, updateTicket=0, updateLast='', routePage=false, lastState=null;
+let slowSince=0, routeError='', routeInput='';
 const activeUpdates=['checking','downloading','preparing','cancelling'];
-const mb=n=>(n<1048576?Math.ceil(n/1024)+' KB':(n/1048576).toFixed(1)+' MB');
+const mb=n=>!n?'0 KB':n<1048576?Math.ceil(n/1024)+' KB':(n/1048576).toFixed(1)+' MB';
+const rate=n=>n>0?mb(n)+'/s':'测量中';
+const routeName=k=>k==='github'?'GitHub 官方源':!k||k==='auto'?'自动选择':k;
+const updateBtn=(op,name,css='primary')=>'<button class="'+css+'" data-update="'+op+'">'+name+'</button>';
+function routeMenu(d){
+ const busy=d.testing||d.status==='checking', downloading=d.status==='downloading';
+ const edit=!busy&&!activeUpdates.includes(d.status)&&d.status!=='installing';
+ const ids=d.sources||[],good=ids.filter(s=>s.speed>0).sort((a,b)=>b.speed-a.speed);
+ const list=[{id:'auto'},...ids].map(s=>{
+  const auto=s.id==='auto',on=s.id===d.source,live=downloading&&s.id===d.using;
+  let note=auto?'按实测结果选择，失败时换线':s.id==='github'?'项目发行页':s.custom?'自定义镜像':'公共镜像';
+  const label=busy?'测速中':s.status==='invalid'?'续传异常':s.status==='offline'?'暂不可用':s.speed?rate(s.speed):'未测速';
+  const tag=live?'下载中':busy?'':s===good[0]?'较快':'';
+  if(s.speed&&!busy&&!auto)note+=' · 支持续传';
+  return '<div class="route-item'+(on?' route-selected':'')+'"><button data-source="'+esc(s.id)+'" aria-pressed="'+on+'"><i>'+icon(on?'check':auto?'spark':'globe')+'</i><span class="route-label"><b>'+esc(routeName(s.id))+'</b><small>'+note+'</small></span><span class="route-value">'+(tag?'<b>'+tag+'</b>':'')+(auto?'':'<small>'+label+'</small>')+'</span></button>'+(s.custom&&edit?'<button class="route-remove" data-remove-source="'+esc(s.id)+'" aria-label="移除 '+esc(s.id)+'">'+icon('x')+'</button>':'')+'</div>';
+ }).join('');
+ const instructions=downloading?'点选线路即可换源。进度按已写入的字节保留。':'点选默认线路。设置仅保存在这台设备。';
+ let form='';
+ if(edit&&ids.filter(s=>s.custom).length<4){
+  form='<details class="custom-route"'+(routeInput||routeError?' open':'')+'><summary>添加自定义镜像</summary><p>仅支持 HTTPS 前缀镜像。请确认信任该服务，不要输入账号或密钥。</p><div><input id="newMirror" maxlength="253" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="例如 mirror.example.com" aria-label="镜像域名" value="'+esc(routeInput)+'">'+updateBtn('addSource','添加','outline')+'</div></details>';
+ }
+ const status=busy?(d.status==='checking'&&!d.probing?'正在验证版本清单…':'正在测速…'):d.status==='failed'?d.message:instructions;
+ return '<p class="route-intro">'+esc(status)+'</p>'+(downloading?progressBlock():'')+
+  '<div class="route-list">'+list+'</div>'+form+(routeError?'<p class="route-error" role="alert">'+esc(routeError)+'</p>':'')+
+  '<p class="route-tips">测速每条线路取最多 64 KB 的样本，含连接耗时。第三方镜像只接收公开文件请求。</p>'+
+  '<div class="row update-actions">'+(busy||['preparing','installing','cancelling'].includes(d.status)?'':updateBtn('test',good.length?'重新测速':'测速','outline'))+updateBtn('back',downloading?'返回下载':'返回更新')+'</div>'
+}
+function progressBlock(){
+ return '<div class="up-progress"><div class="row between"><b id="upBytes"></b><b id="upPercent"></b></div><div class="meter"><div id="upBar"></div></div><div class="row between"><span id="upSpeed"></span><span id="upEta"></span></div><div id="upSlow" hidden></div></div>'
+}
+function updateProgress(d){
+ if(!$('upBar'))return;
+ const n=d.received||0,total=d.size||0,finalizing=n>=total,percent=finalizing?100:Math.min(99,Math.floor(100*n/Math.max(1,total)));
+ $('upBar').style.width=percent+'%';$('upBytes').textContent=mb(n)+' / '+mb(total);$('upPercent').textContent=percent+'%';
+ const seconds=d.speed>0?Math.max(1,Math.ceil((total-n)/d.speed)):0;
+ $('upSpeed').textContent=finalizing?'正在校验…':d.switching?'切换线路中…':d.connecting?'正在连接…':rate(d.speed);
+ $('upEta').textContent=seconds&&!finalizing&&!d.switching&&!d.connecting?'约剩 '+(seconds<60?seconds+' 秒':Math.ceil(seconds/60)+' 分钟'):'';
+ if(d.speed>0&&d.speed<102400&&!finalizing&&!d.connecting&&!d.switching){if(!slowSince)slowSince=Date.now()}else slowSince=0;
+ $('upSlow').hidden=!slowSince||Date.now()-slowSince<20000;
+ $('upSlow').textContent='当前线路较慢，可切换下载源继续下载。';
+}
 function showUpdate(d){
- const v=d.status,phone=platform==='android';
- const label={idle:'检查新版本',checking:'正在检查更新…',current:'已是最新正式版',available:'有新版本可用',
-    downloading:'正在下载更新',ready:'下载和校验已完成',preparing:'正在准备安装…',
+ lastState=d;
+ const v=d.status,phone=platform==='android',downloading=v==='downloading',busy=v==='checking';
+ if(!downloading)slowSince=0;
+ const finish=downloading&&d.received>=d.size;
+ const signature=JSON.stringify([v,d.message,d.latest,d.small,d.retry,finish,routePage,d.source,d.using,d.connecting,d.probing,d.testing,d.switching,d.sources,routeError]);
+ if(signature===updateLast){updateProgress(d);return}
+ const oldScroll=$('modal').scrollTop;
+ if(routePage){
+   popup('下载源',routeMenu(d));updateProgress(d);
+   if(updateLast)$('modal').scrollTop=oldScroll;
+   updateLast=signature;return
+ }
+ const btn=updateBtn;
+ const label={idle:'检查新版本',checking:d.probing?'正在测速…':'正在检查更新…',current:'已是最新正式版',available:'有新版本可用',
+    downloading:finish?'正在校验更新包':d.switching?'切换下载源…':'正在下载更新',ready:'下载和校验已完成',preparing:'正在准备安装…',
     permission:'允许安装更新',installing:phone?'请在系统窗口确认安装':'正在重启听读…',
     cancelling:'正在暂停…',failed:'暂时无法更新'}[v]||'检查新版本';
  const ver=esc(d.current||''),target=esc(d.latest||'');
- const btn=(op,name,css='primary')=>'<button class="'+css+'" data-update="'+op+'">'+name+'</button>';
  let info='',actions='',details='';
+ if(v==='idle'){
+   info='点击检查更新，获取签名版本清单并测试所选线路。';
+   actions=btn('check','开始检查')
+ }
  if(v==='current'){
    info='你已安装听读 '+ver+'。有新的正式版时，可以在这里下载。';
    actions=btn('check','重新检查','outline')+btn('close','完成');
  }
- if(v==='checking'||v==='idle')info='正在读取 GitHub 正式版清单，练习内容和个人记录不会上传。';
+ if(busy)info=d.probing?'使用少量样本验证续传位置和线路速度。':'只请求公开的更新文件，不上传个人练习资料。';
  if(v==='available'){
    info=d.message||'';
+   if(d.received)info+=(info?' ':'')+'已保存 '+mb(d.received)+'。';
    details='<ul class="update-notes">'+(d.notes||[]).map(s=>'<li>'+esc(s)+'</li>').join('')+'</ul>';
    const kind=phone?'安卓安装包':d.small?'轻量更新包':'Windows 完整包';
-   actions=btn('close','稍后再说','outline')+btn('download','下载'+kind+' · '+mb(d.size));
+   actions=btn('close','稍后再说','outline')+btn('download',d.received?'继续下载 · '+mb(d.size-d.received):'下载'+kind+' · '+mb(d.size));
  }
- if(v==='downloading'){
-   const percent=Math.min(100,Math.floor(100*(d.received||0)/Math.max(1,d.size)));
-   info=percent===100?'正在核对文件大小和 SHA-256 校验值…':'中断后可继续下载。下载完成后由你确认安装。';
-   details='<div class="row between"><b id="upBytes"></b><b id="upPercent"></b></div><div class="meter"><div id="upBar"></div></div>';
+ if(downloading){
+   info=finish?'正在核对文件大小和 SHA-256 校验值…':d.message||'可切换下载源，完成后由你确认安装。';
+   details=progressBlock()
  }
- if(v==='cancelling')info='正在等待当前网络请求结束。';
+ if(v==='cancelling')info='正在保存下载进度，请稍候。';
  if(v==='ready'||v==='permission'||(v==='installing'&&phone)){
-   info=v==='permission'?'请打开安卓系统的“允许来自此来源的应用”权限，再返回听读。':phone?'安装时请确认系统提示，保留现有应用和练习数据。':'将自动退出，安装并重新打开听读。保留“我的练习”和已装朗读组件，并在安装目录保存上一版备份。';
+   info=v==='permission'?'请在安卓系统中允许听读安装此来源的应用，再返回听读。':phone?'请确认系统安装提示，保留现有应用和练习数据。':'将自动退出、安装并重新打开听读。保留“我的练习”、朗读组件和上一版备份。';
    if(d.message)info=d.message;
    actions=btn('close','稍后安装','outline')+btn('install',phone?(v==='permission'?'打开系统设置':'安装新版'):'安装并重启');
  }
- if(v==='preparing'||(v==='installing'&&!phone)){
-   info=phone?'正在验证安装包的签名和版本。':'请等待新版打开。若使用浏览器模式，请在重启后关闭旧标签页。';
- }
+ if(v==='preparing'||(v==='installing'&&!phone))info=phone?'正在验证安装包的签名和版本。':'请等待新版打开。使用浏览器模式时，请在更新后关闭旧标签页。';
  if(v==='failed'){
-   info=d.message||'网络连接失败。离线练习不受影响。';
+   info=(d.message||'网络连接失败，请重试。')+(d.retry==='download'&&d.received?' 已保存 '+mb(d.received)+'。':'');
    actions=btn('close','关闭','outline')+btn(d.retry||'check',d.retry==='download'?'继续下载':d.retry==='install'?'重试安装':'重新检查');
  }
- if(v==='downloading'||v==='checking')actions=btn('cancel',v==='checking'?'取消检查':'暂停下载','outline');
- const signature=[v,d.message,d.latest,d.small,d.retry,v==='downloading'&&d.received===d.size].join('|');
- if(signature!==updateLast){
-  const head='<div class="release-top"><img src="logo.svg" alt=""><div><b>听读 · '+(phone?'Android':'Windows')+'</b><small>当前版本 '+ver+(target&&target!==ver&&v!=='current'?'　→　'+target:'')+'</small></div></div>';
-  popup('软件更新',head+'<h3 class="release-title" role="status">'+label+'</h3>'+(info?'<p class="update-desc">'+esc(info)+'</p>':'')+details+'<div class="row update-actions">'+actions+'</div><small class="release-credit">GitHub Releases　/　jiaziyi6666-dot · TingDu</small>');
-  updateLast=signature;
- }
- if(v==='downloading'&&$('upBar')){
-  const percent=Math.min(100,Math.floor(100*(d.received||0)/Math.max(1,d.size)));
-  $('upBar').style.width=percent+'%';$('upBytes').textContent=mb(d.received||0)+' / '+mb(d.size);$('upPercent').textContent=percent+'%';
- }
+ if(busy||downloading&&!finish)actions=btn('cancel',busy?'取消检查':'暂停下载','outline');
+ const head='<div class="release-top"><img src="logo.svg" alt=""><div><b>听读 · '+(phone?'Android':'Windows')+'</b><small>当前版本 '+ver+(target&&target!==ver&&v!=='current'?'　→　'+target:'')+'</small></div></div>';
+ const name=downloading?d.connecting||d.using||d.source:d.source;
+ const auto=d.source==='auto'&&name!=='auto'?'自动 · ':'';
+ const route=(!finish&&['idle','current','available','failed','downloading','checking'].includes(v))?
+  '<button id="chooseSource" data-update="routes" class="route-summary">'+icon('globe')+'<span>'+auto+esc(routeName(name))+'</span><b>'+(downloading?'切换下载源':'选择下载源')+'</b>'+icon('right')+'</button>':'';
+ popup('软件更新',head+'<h3 class="release-title" role="status">'+label+'</h3>'+(info?'<p class="update-desc">'+esc(info)+'</p>':'')+details+route+'<div class="row update-actions">'+actions+'</div><small class="release-credit">GitHub Releases　/　jiaziyi6666-dot · TingDu</small>');
+ updateLast=signature;updateProgress(d)
 }
-async function releaseAction(action){
+async function releaseAction(action,source){
  const ticket=++updateTicket;
  clearTimeout(updateTimer);
  try{
@@ -846,27 +899,36 @@ async function releaseAction(action){
    await flushDraft();await writes;
    if(dirty)throw Error('草稿尚未保存，暂时不能安装。');
   }
-  const d=await api('update',{action});
+  const d=await api('update',{action,source});
   if(ticket!==updateTicket||!updateOpen)return;
-  if(action==='open'&&['current','idle','failed'].includes(d.status))return releaseAction('check');
-  showUpdate(d);
-  if(activeUpdates.includes(d.status)||platform==='android'&&['installing','permission'].includes(d.status))
-    updateTimer=setTimeout(()=>releaseAction('status'),d.status==='downloading'?450:800)
+  if(action==='open'&&['current','idle','failed'].includes(d.status)&&d.retry!=='download'&&!d.testing)return releaseAction('check');
+  if(action==='source'&&d.status==='downloading')routePage=false;
+  routeError='';routeInput='';showUpdate(d);
+  if(d.testing||activeUpdates.includes(d.status)||platform==='android'&&['installing','permission'].includes(d.status))
+    updateTimer=setTimeout(()=>releaseAction('status'),d.status==='downloading'?400:700)
  }catch(e){
     if(ticket!==updateTicket||!updateOpen)return;
-    if(action==='install'){popup('安装提示','<p>'+esc(e.message)+'</p><button class="outline" data-update="status">返回</button>');updateLast='';return}
-    popup('软件更新','<p>无法取得更新状态，请重新打开听读后再试。</p><button class="outline" data-update="close">关闭</button>');
+    if(routePage&&lastState){routeError=e.message;updateLast='';showUpdate(lastState);return}
+    popup('软件更新','<p>'+esc(e.message||'无法取得更新状态。')+'</p><button class="outline" data-update="status">返回</button>');updateLast='';
  }
 }
-$('upgrade').onclick=()=>{
- updateOpen=true;updateLast='';
- popup('软件更新','<p>正在读取当前版本…</p>');releaseAction('open')
-};
+function openUpdater(routes){
+ updateOpen=true;routePage=routes;updateLast='';routeError='';routeInput='';lastState=null;
+ popup(routes?'下载源':'软件更新','<p>正在读取当前版本…</p>');releaseAction(routes?'status':'open')
+}
+$('upgrade').onclick=()=>openUpdater(false);
+$('routeSettings').onclick=()=>openUpdater(true);
 $('modalBody').addEventListener('click',e=>{
- const el=e.target.closest('[data-update]');
+ const el=e.target.closest('[data-update],[data-source],[data-remove-source]');
  if(!el||!updateOpen)return;
- const op=el.dataset.update;
+ let op=el.dataset.update,src;
+ if(el.dataset.source){op='source';src=el.dataset.source}
+ if(el.dataset.removeSource){op='removeSource';src=el.dataset.removeSource}
  if(op==='close'){$('modal').close();return}
- el.disabled=true;updateLast='';releaseAction(op)
+ if(op==='routes'||op==='back'){
+    routePage=op==='routes';routeError='';routeInput='';updateLast='';showUpdate(lastState);return
+ }
+ if(op==='addSource'){src=$('newMirror').value.trim();routeInput=src}
+ el.disabled=true;updateLast='';releaseAction(op,src)
 });
-$('modal').addEventListener('close',()=>{clearTimeout(updateTimer);updateOpen=false;++updateTicket});
+$('modal').addEventListener('close',()=>{clearTimeout(updateTimer);updateOpen=false;routePage=false;++updateTicket});
