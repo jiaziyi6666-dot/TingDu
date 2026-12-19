@@ -209,7 +209,7 @@ class Core{
   File draft=new File(home,"draft.json");
   switch(act){
    case "ping":return new JSONObject();
-   case "update":return updates.action(p.optString("action","status"));
+   case "update":return updates.action(p.optString("action","status"),p);
    case "boot":return new JSONObject().put("platform","android").put("draft",from(draft)).put("history",list()).put("state",state(null));
    case "state":return new JSONObject().put("state",state(p));
    case "draft":atomic(draft,p.toString());return new JSONObject();

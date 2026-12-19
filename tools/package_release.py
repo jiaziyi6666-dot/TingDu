@@ -80,6 +80,17 @@ def pack(args):
     windows(build,output)
     names=[updater.FULL,updater.SMALL,'TingDu-Android.apk','TingDu-1000-Audio.zip','TingDu-1000.pdf','TingDu-Guide.pdf']
     assets={name:{'sha256':updater.digest(output/name),'size':(output/name).stat().st_size} for name in names}
+    # Keep the signed envelope below the 64 KiB read limit of older clients.
+    # Per-block hashes protect resumable transfers even if a mirror serves wrong bytes.
+    for name in names[:3]:
+        record=assets[name]
+        record["blockSize"]=2*1024**2
+        record["blocks"]=[]
+        with (output/name).open("rb") as f:
+            while block:=f.read(record["blockSize"]):
+                record["blocks"].append(hashlib.sha256(block).hexdigest())
+            f.seek(record["size"]//2)
+            record["sample"]=hashlib.sha256(f.read(65536)).hexdigest()
     notes=[s.strip() for s in args.notes.read_text('utf-8-sig').splitlines() if s.strip()]
     require(notes and len(notes)<=10,'Expected 1 to 10 lines of release notes')
     payload={'schema':1,'app':updater.APP,'version':cfg['version'],'code':cfg['code'],'notes':notes,'assets':assets}
@@ -89,6 +100,7 @@ def pack(args):
     signed=subprocess.run(['java',str(ROOT/'tools/SignManifest.java'),str(args.keystore.resolve()),args.alias],
                           input=raw,env=env,capture_output=True,check=True)
     data=json.dumps({'payload':base64.b64encode(raw).decode(),'signature':signed.stdout.decode('ascii').strip()}).encode('ascii')
+    require(len(data)<=65536,'Signed manifest exceeds the legacy size limit')
     require(updater.verify_manifest(data)==payload,'Incorrect signature')
     (output/updater.MANIFEST).write_bytes(data)
     names.append(updater.MANIFEST)
