@@ -653,7 +653,10 @@ function versionRow(){
  $('deviceName').textContent=(platform==='android'?'Android':'Windows')+' 版 · 英语连读 1000 句';
  api('update',{action:'status'}).then(d=>{
   $('versionName').textContent='v'+d.current;
-  $('upLabel').textContent=d.status==='available'?'新版 '+d.latest:d.status==='ready'?'可安装':d.status==='downloading'?'下载中':d.status==='current'?'已是最新版':'查看版本';
+  $('upLabel').textContent=d.status==='available'?'新版 '+d.latest:({
+     ready:'可安装',incomplete:'安装未完成',permission:'等待授权',saving:'正在保存',saved:'尚未安装',
+     downloading:'下载中',preparing:'准备安装',installing:'等待确认',restoring:'正在校验',current:'已是最新版'
+   }[d.status]||'查看版本');
   $('routeLabel').textContent=routeName(d.source);
  }).catch(()=>$('versionName').textContent='本机版');
 }
@@ -925,7 +928,7 @@ $('modal').addEventListener('close',()=>{clearTimeout(pairTimer);if(isPair){isPa
 // Only explicit update actions contact the configured release services.
 let updateTimer=0, updateOpen=false, updateTicket=0, updateLast='', routePage=false, lastState=null;
 let slowSince=0, routeError='', routeInput='';
-const activeUpdates=['checking','downloading','preparing','cancelling'];
+const activeUpdates=['checking','downloading','preparing','cancelling','restoring','saving'];
 const mb=n=>!n?'0 KB':n<1048576?Math.ceil(n/1024)+' KB':(n/1048576).toFixed(1)+' MB';
 const rate=n=>n>0?mb(n)+'/s':'测量中';
 const routeName=k=>k==='github'?'GitHub 官方源':!k||k==='auto'?'自动选择':k;
@@ -951,7 +954,7 @@ function routeMenu(d){
  return '<p class="route-intro">'+esc(status)+'</p>'+(downloading?progressBlock():'')+
   '<div class="route-list">'+list+'</div>'+form+(routeError?'<p class="route-error" role="alert">'+esc(routeError)+'</p>':'')+
   '<p class="route-tips">测速每条线路取最多 64 KB 的样本，含连接耗时。第三方镜像只接收公开文件请求。</p>'+
-  '<div class="row update-actions">'+(busy||['preparing','installing','cancelling'].includes(d.status)?'':updateBtn('test',good.length?'重新测速':'测速','outline'))+updateBtn('back',downloading?'返回下载':'返回更新')+'</div>'
+  '<div class="row update-actions">'+(busy||['preparing','installing','cancelling','restoring','saving'].includes(d.status)?'':updateBtn('test',good.length?'重新测速':'测速','outline'))+updateBtn('back',downloading?'返回下载':'返回更新')+'</div>'
 }
 function progressBlock(){
  return '<div class="up-progress"><div class="row between"><b id="upBytes"></b><b id="upPercent"></b></div><div class="meter"><div id="upBar"></div></div><div class="row between"><span id="upSpeed"></span><span id="upEta"></span></div><div id="upSlow" hidden></div></div>'
@@ -972,7 +975,7 @@ function showUpdate(d){
  const v=d.status,phone=platform==='android',downloading=v==='downloading',busy=v==='checking';
  if(!downloading)slowSince=0;
  const finish=downloading&&d.received>=d.size;
- const signature=JSON.stringify([v,d.message,d.latest,d.small,d.retry,finish,routePage,d.source,d.using,d.connecting,d.probing,d.testing,d.switching,d.sources,routeError]);
+ const signature=JSON.stringify([v,d.message,d.current,d.latest,d.small,d.retry,finish,routePage,d.source,d.using,d.connecting,d.probing,d.testing,d.switching,d.sources,routeError]);
  if(signature===updateLast){updateProgress(d);return}
  const oldScroll=$('modal').scrollTop;
  if(routePage){
@@ -982,7 +985,9 @@ function showUpdate(d){
  }
  const btn=updateBtn;
  const label={idle:'检查新版本',checking:d.probing?'正在测速…':'正在检查更新…',current:'已是最新正式版',available:'有新版本可用',
-    downloading:finish?'正在校验更新包':d.switching?'切换下载源…':'正在下载更新',ready:'下载和校验已完成',preparing:'正在准备安装…',
+    downloading:finish?'正在校验更新包':d.switching?'切换下载源…':'正在下载更新',ready:phone?'下载完成，尚未安装':'下载和校验已完成',preparing:'正在准备安装…',
+    restoring:'正在核对已下载的安装包…',saving:'正在保存 APK…',saved:'已保存，尚未安装',
+    incomplete:'安装未完成',installed:'更新成功',
     permission:'允许安装更新',installing:phone?'请在系统窗口确认安装':'正在重启听读…',
     cancelling:'正在暂停…',failed:'暂时无法更新'}[v]||'检查新版本';
  const ver=esc(d.current||''),target=esc(d.latest||'');
@@ -1008,10 +1013,20 @@ function showUpdate(d){
    details=progressBlock()
  }
  if(v==='cancelling')info='正在保存下载进度，请稍候。';
- if(v==='ready'||v==='permission'||(v==='installing'&&phone)){
-   info=v==='permission'?'请在安卓系统中允许听读安装此来源的应用，再返回听读。':phone?'请确认系统安装提示，保留现有应用和练习数据。':'将自动退出、安装并重新打开听读。保留“我的练习”、朗读组件和上一版备份。';
-   if(d.message)info=d.message;
-   actions=btn('close','稍后安装','outline')+btn('install',phone?(v==='permission'?'打开系统设置':'安装新版'):'安装并重启');
+ const canInstall=phone&&['ready','permission','incomplete','saved'].includes(v);
+ if(canInstall){
+   info=d.message||(v==='permission'?'请在系统设置中允许听读安装应用，再返回这里。':'安装包已通过校验。请在系统窗口中确认更新，无需卸载听读。');
+   const caption=v==='permission'?'打开系统设置':(v==='incomplete'?'重试更新至 ':'安装 ')+target;
+   if(v!=='saved')details='<p class="apk-help">若系统提示“已安装相同版本”，请取消，保存 APK 后用文件管理打开 '+esc(d.filename||'新版安装包')+'。</p>';
+   actions=btn('install',caption)+btn('export','保存 APK','outline')+btn('check','重新检查','outline');
+ }
+ if(phone&&v==='installing')info='安装完成后再打开听读，在设置中查看实际版本。';
+ if(phone&&v==='saving')info='请选择保存位置，等待写入完成。';
+ if(phone&&v==='restoring')info='正在验证上次下载的安装包，无需联网。';
+ if(phone&&v==='installed'){info=d.message;actions=btn('close','完成')}
+ if(!phone&&v==='ready'){
+   info=d.message||'将自动退出、安装并重新打开听读。保留“我的练习”、朗读组件和上一版备份。';
+   actions=btn('close','稍后安装','outline')+btn('install','安装并重启');
  }
  if(v==='preparing'||(v==='installing'&&!phone))info=phone?'正在验证安装包的签名和版本。':'请等待新版打开。使用浏览器模式时，请在更新后关闭旧标签页。';
  if(v==='failed'){
@@ -1024,7 +1039,7 @@ function showUpdate(d){
  const auto=d.source==='auto'&&name!=='auto'?'自动 · ':'';
  const route=(!finish&&['idle','current','available','failed','downloading','checking'].includes(v))?
   '<button id="chooseSource" data-update="routes" class="route-summary">'+icon('globe')+'<span>'+auto+esc(routeName(name))+'</span><b>'+(downloading?'切换下载源':'选择下载源')+'</b>'+icon('right')+'</button>':'';
- popup('软件更新',head+'<h3 class="release-title" role="status">'+label+'</h3>'+(info?'<p class="update-desc">'+esc(info)+'</p>':'')+details+route+'<div class="row update-actions">'+actions+'</div><small class="release-credit">GitHub Releases　/　jiaziyi6666-dot · TingDu</small>');
+ popup('软件更新',head+'<h3 class="release-title" role="status">'+label+'</h3>'+(info?'<p class="update-desc">'+esc(info)+'</p>':'')+details+route+'<div class="row update-actions'+(canInstall?' apk-actions':'')+'">'+actions+'</div><small class="release-credit">GitHub Releases　/　jiaziyi6666-dot · TingDu</small>');
  updateLast=signature;updateProgress(d)
 }
 async function releaseAction(action,source){
@@ -1039,7 +1054,7 @@ async function releaseAction(action,source){
   }
   const d=await api('update',{action,source});
   if(ticket!==updateTicket||!updateOpen)return;
-  if(action==='open'&&['current','idle','failed'].includes(d.status)&&d.retry!=='download'&&!d.testing)return releaseAction('check');
+  if(action==='open'&&['current','idle','failed','installed'].includes(d.status)&&d.retry!=='download'&&!d.testing)return releaseAction('check');
   if(action==='source'&&d.status==='downloading')routePage=false;
   routeError='';routeInput='';showUpdate(d);
   if(d.testing||activeUpdates.includes(d.status)||platform==='android'&&['installing','permission'].includes(d.status))
@@ -1069,4 +1084,4 @@ $('modalBody').addEventListener('click',e=>{
  if(op==='addSource'){src=$('newMirror').value.trim();routeInput=src}
  el.disabled=true;updateLast='';releaseAction(op,src)
 });
-$('modal').addEventListener('close',()=>{clearTimeout(updateTimer);updateOpen=false;routePage=false;++updateTicket});
+$('modal').addEventListener('close',()=>{clearTimeout(updateTimer);if(updateOpen&&$('settingsPanel').open)versionRow();updateOpen=false;routePage=false;++updateTicket});

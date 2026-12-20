@@ -40,6 +40,27 @@ try:
     pg.wait_for_selector('[data-source="github"][aria-pressed="true"]')
     pg.click('[data-source="auto"]')
     pg.wait_for_selector('[data-source="auto"][aria-pressed="true"]')
+    # Both packages ship this screen. Exercise the Android presentation here without an installer.
+    pg.set_viewport_size({'width':320,'height':568})
+    for status in ('ready','permission','saving','saved','restoring','preparing','installing','incomplete','installed'):
+        pg.evaluate('''s=>{
+            platform='android';routePage=false;updateLast='';
+            showUpdate({status:s,current:s==='installed'?'2.0.1':'2.0.0',latest:'2.0.1',
+                message:s==='incomplete'?'安装已取消。 当前仍为 2.0.0。':'',filename:'TingDu-Android-2.0.1.apk'})
+        }''',status)
+        assert pg.evaluate("$('modal').scrollWidth<=$('modal').clientWidth+1")
+        body=pg.locator('#modalBody').inner_text()
+        assert ('更新成功' in body)==(status=='installed')
+        controls=pg.locator('#modalBody [data-update]').evaluate_all('els=>els.map(b=>b.dataset.update)')
+        if status in ('ready','permission','incomplete','saved'):
+            assert controls==['install','export','check']
+            assert '2.0.0' in body and '2.0.1' in body
+        else:
+            assert controls==(['close'] if status=='installed' else [])
+    pg.evaluate("platform='windows';showUpdate({status:'ready',current:'2.0.0',latest:'2.0.1'})")
+    assert pg.locator('#modalBody [data-update=install]').inner_text()=='安装并重启'
+    assert not pg.locator('#modalBody [data-update=export]').count()
+    pg.set_viewport_size({'width':1250,'height':940})
     pg.click('#close')
     pg.click('[data-pref="voice"] [data-value="slow"]')
     pg.click('[data-pref="gap"] [data-value="5"]')

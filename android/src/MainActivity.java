@@ -126,6 +126,7 @@ public class MainActivity extends Activity {
  @Override protected void onActivityResult(int req,int res,Intent data){
    super.onActivityResult(req,res,data);
    final Uri uri=res==RESULT_OK&&data!=null?data.getData():null;
+   if(req==Updates.EXPORT_REQUEST&&app!=null){app.updates.exportTo(uri);return;}
    if(req==401&&filePicker!=null){filePicker.onReceiveValue(uri==null?null:new Uri[]{uri});filePicker=null;}
    if(req==402&&savePath!=null){
     final String p=savePath;savePath=null;
@@ -140,6 +141,9 @@ public class MainActivity extends Activity {
  @Override public void onBackPressed(){
    if(web!=null)web.evaluateJavascript("typeof flowBack === 'function' && flowBack()",ret->{if(!"true".equals(ret))moveTaskToBack(true);});
    else if(basic==null||!basic.back())super.onBackPressed();
+ }
+ @Override protected void onPause(){
+   if(app!=null)app.updates.onPause(this);super.onPause();
  }
  @Override protected void onResume(){
    super.onResume();if(app!=null)app.updates.onResume(this);

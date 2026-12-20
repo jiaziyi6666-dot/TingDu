@@ -398,6 +398,8 @@ final class BasicPlayer {
         TextView route=label(pane,"",14,MUTED,false);
         Button change=button(row(pane),"选择下载源",true,this::showSources);
         Button start=button(row(pane),"",true,()->{});
+        Button export=button(row(pane),"保存 APK",true,()->core.updates.action("export"));
+        Button check=button(row(pane),"重新检查",true,()->core.updates.action("check"));
         button(row(pane),"关闭",true,dialog::dismiss);
         dialog.show();
         Runnable poll=new Runnable(){
@@ -407,28 +409,37 @@ final class BasicPlayer {
                     JSONObject v=core.updates.action("status");
                     String s=v.getString("status");
                     boolean down=s.equals("downloading"), checking=s.equals("checking");
-                    boolean ready=s.matches("ready|permission|installing");
+                    boolean ready=s.matches("ready|permission|incomplete|saved");
+                    boolean busy=s.matches("cancelling|preparing|installing|saving|restoring");
                     long size=v.optLong("size"),received=v.optLong("received"),rate=v.optLong("speed");
                     String latest=v.optString("latest");
                     String txt=checking?(v.optBoolean("probing")?"正在测速…":"正在检查更新…"):
                         s.equals("current")?"已是最新正式版":down?(v.optBoolean("switching")?"正在换源…":"正在下载更新"):
-                        ready?"下载和校验已完成":s.equals("available")?"找到新版本":s.equals("failed")?"更新未完成":
+                        s.equals("installing")?"请在系统窗口确认安装":s.equals("installed")?"更新成功":
+                        s.equals("permission")?"请允许听读安装应用":s.equals("saved")?"已保存，尚未安装":
+                        s.equals("incomplete")?"安装未完成":s.equals("saving")?"正在保存 APK…":
+                        s.equals("restoring")?"正在校验已下载的安装包…":ready?"下载完成，尚未安装":s.equals("available")?"找到新版本":s.equals("failed")?"更新未完成":
                         s.equals("cancelling")?"正在保存进度…":s.equals("preparing")?"正在准备安装…":"检查更新";
                     state.setText("听读 "+v.getString("current")+(latest.isEmpty()?"":"  →  "+latest)+"\n"+txt+
-                        (v.optString("message").isEmpty()?"":"\n"+v.optString("message")));
+                        (v.optString("message").isEmpty()?"":"\n"+v.optString("message"))+
+                        (ready&&!s.equals("saved")?"\n若系统提示相同版本，请取消，保存 APK 后用文件管理打开 "+v.optString("filename")+"。":""));
                     bar.setVisibility(down?View.VISIBLE:View.GONE);
                     bar.setProgress((int)(received*100/Math.max(size,1)));
-                    speed.setVisibility(size>0&&!ready?View.VISIBLE:View.GONE);
+                    speed.setVisibility(size>0&&!ready&&!busy?View.VISIBLE:View.GONE);
                     speed.setText(units(received)+" / "+units(size)+(rate>0?"   "+units(rate)+"/s   剩余约 "+Math.max(1,(size-received)/rate)+" 秒":""));
                     String active=v.optString("connecting");
                     if(active.isEmpty())active=v.optString("using");
                     route.setText("下载源  "+sourceLabel(down&&!active.isEmpty()?active:v.optString("source")));
                     change.setText(down?"切换下载源":"选择下载源");
-                    change.setEnabled(!s.matches("cancelling|preparing|installing"));
+                    change.setVisibility(!ready&&!busy?View.VISIBLE:View.GONE);
+                    route.setVisibility(change.getVisibility());
+                    export.setVisibility(ready?View.VISIBLE:View.GONE);
+                    check.setVisibility(export.getVisibility());
                     boolean download=s.equals("available")||s.equals("failed")&&"download".equals(v.optString("retry"));
                     String op=checking||down?"cancel":ready?"install":download?"download":"check";
-                    start.setEnabled(!s.matches("cancelling|preparing|installing")&&!v.optBoolean("testing"));
-                    start.setText(down?"暂停下载":checking?"取消检查":ready?"安装新版":download?(received>0?"继续下载":"下载更新"):"重新检查");
+                    start.setVisibility(busy?View.GONE:View.VISIBLE);
+                    start.setEnabled(!busy&&!v.optBoolean("testing"));
+                    start.setText(down?"暂停下载":checking?"取消检查":s.equals("permission")?"打开系统设置":s.equals("incomplete")?"重试更新至 "+latest:ready?"安装 "+latest:download?(received>0?"继续下载":"下载更新"):"重新检查");
                     start.setOnClickListener(view->call(()->core.updates.action(op)));
                 });
                 main.postDelayed(this,500);
