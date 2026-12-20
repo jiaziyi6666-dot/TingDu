@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-Hans"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#F6F7F3"><title>听读 · 英语连读 1000 句</title>
+<meta name="theme-color" content="#F3F6F4"><title>听读 · 英语连读 1000 句</title>
 <link rel="icon" href="logo.svg"><link rel="stylesheet" href="style.css">
 </head><body>
 <header><div class="shell top"><div class="brand"><img src="logo.svg" alt=""><div>听读 <small>英语连读 1000 句</small></div></div>
@@ -16,44 +16,74 @@
 <div id="loading">正在打开你的练习…</div>
 <main class="shell" hidden id="main">
 <div id="practice" class="workspace">
-<aside id="rail">
-<div class="railTop"><div class="row between"><button id="allGroups" aria-controls="groupPanel" aria-haspopup="dialog"><span id="railTitle">分组练习</span><i data-icon="down"></i></button><small id="progress"></small></div><div class="meter"><div id="progressBar"></div></div></div>
-<div id="groups"></div>
-</aside>
-<section class="flexBody">
-<div class="mobileOnly"><button id="smallGroups" aria-label="选择练习组" aria-haspopup="dialog" aria-controls="groupPanel"></button></div>
-<div id="emptyFav" class="card empty" hidden><i data-icon="star"></i><h2>把难句留到这里练</h2><p>在句子旁点星，之后就能集中复习。自己导入的句子也可以收藏。</p><button data-tab="learn" class="primary">去选一句</button></div>
-<div id="playDeck">
-<div class="deck">
-<div class="deckTop row between"><div class="row"><b id="counter"></b><button id="unit" title="查看发音要点"></button></div><div class="row"><button id="downloadLine" title="下载这句的音频" aria-label="下载本句"><i data-icon="download"></i></button><button id="fav" aria-label="收藏本句" title="收藏本句"><i data-icon="star"></i></button><button id="done" aria-label="标为掌握"><i data-icon="check"></i><span>已掌握</span></button></div></div>
-<div class="center"><h2 id="english" lang="en"></h2><p id="zh"></p><p id="hint"></p><button id="reveal" hidden>显示原句和提示</button></div>
-<div class="waveLine row"><time id="timer"></time><canvas id="wave" aria-label="发音波形，点按跳转"></canvas><time id="duration"></time></div>
-<div class="tools">
-<div class="segments" id="voices"><button data-voice="fast">快女声</button><button data-voice="slow">慢男声</button></div>
-<div class="seq row"><button id="prev" aria-label="上一句" title="上一句"><i data-icon="prev"></i></button><button id="play" class="play" title="播放"></button><button id="next" aria-label="下一句" title="下一句"><i data-icon="next"></i></button></div>
-<select id="mode" aria-label="播放方式"><option value="one">单句播放</option><option value="loop">单句循环</option><option value="list">顺序连播</option><option value="shadow">留白跟读</option><option value="shuffle">随机练习</option></select>
-</div><p class="status" id="stageStatus"></p>
+<section class="study" aria-label="单句练习">
+  <div class="group-area">
+    <button id="allGroups" class="group-jump" aria-haspopup="dialog" aria-controls="groupPanel"></button>
+    <button id="smallGroups" class="group-jump" aria-haspopup="dialog" aria-controls="groupPanel"></button>
+  </div>
+  <div id="emptyFav" class="card empty" hidden><i data-icon="star"></i><h2>把难句留到这里练</h2><p>在练习页或朗读作品中点星标，就能随时回来复习。</p><button data-tab="learn" class="primary">去选一句</button></div>
+  <div id="noMatches" class="card empty" hidden><i data-icon="search"></i><h2>没有匹配的短句</h2><p>可以换个关键词，或改选其他分组。</p><button id="resetFilter" class="primary">返回练习</button></div>
+  <div id="playDeck">
+    <div class="playerCard">
+      <div class="deck">
+        <div class="deckTop row between">
+          <div class="desktopPosition"><span id="position"></span><span class="track"><span id="positionFill"></span></span></div>
+          <button id="chooseSentence" aria-haspopup="dialog" aria-controls="sentencePanel"><i data-icon="list"></i>选短句<span id="sentenceCount"></span><i data-icon="down"></i></button>
+          <button id="fav" title="收藏本句" aria-label="收藏本句"><i data-icon="star"></i><span>收藏</span></button>
+        </div>
+        <div class="center" id="phrase"><small id="optionState" hidden></small>
+          <h1 id="english" lang="en"></h1><p id="zh"></p>
+          <button id="reveal" hidden>显示原句和提示</button>
+        </div>
+        <div class="waveLine row"><time id="timer"></time><canvas id="wave" aria-label="发音波形，点按跳转"></canvas><time id="duration"></time></div>
+        <div class="seq">
+          <button id="prev" aria-label="上一句" title="上一句"><i data-icon="left"></i>上一句</button>
+          <button id="play" class="play" aria-label="播放" title="播放"></button>
+          <button id="next" aria-label="下一句" title="下一句">下一句<i data-icon="right"></i></button>
+        </div>
+        <p id="stageStatus" role="status"></p>
+      </div>
+      <div class="playPrefs">
+        <div class="segments" id="voices" role="group" aria-label="朗读声音"><button data-voice="fast">快女声</button><button data-voice="slow">慢男声</button></div>
+        <button id="practiceOptions" aria-haspopup="dialog" aria-controls="optionsPanel"><i data-icon="tune"></i><span>练习选项</span></button>
+      </div>
+    </div>
+    <section id="lessonNote" aria-label="学习提示">
+      <div class="noteHeader row between"><h2><button id="tipHead" aria-expanded="false" aria-controls="learnTip"><i data-icon="bulb"></i><span id="promptTitle">听辨提示</span><i data-icon="down"></i></button></h2><button id="done"><i data-icon="check"></i><span>标为掌握</span></button></div>
+      <p id="hint"></p>
+      <button id="unit" hidden></button>
+      <div id="learnTip" hidden><h3 id="tipTitle"></h3><div id="tipBody"></div></div>
+    </section>
+  </div>
+</section>
+<div id="listDock">
+ <section class="library" id="lib" aria-label="短句列表">
+  <div class="libraryHead row between">
+    <div><h2 id="listTitle">选择短句</h2><small id="listHead"></small></div>
+    <div class="listActions row">
+      <select id="sort" hidden aria-label="收藏排序"><option value="time">最近收藏</option><option value="num">编号顺序</option></select>
+      <button class="dismiss" data-close="sentencePanel" aria-label="关闭短句列表"><i data-icon="x"></i></button>
+    </div>
+  </div>
+  <div class="searchBar row">
+    <label class="search"><i data-icon="search"></i><input type="search" placeholder="在全部短句中搜索" aria-label="搜索短句" id="find" autocomplete="off"></label><button id="clear" hidden>清除</button>
+  </div>
+  <div id="items"></div>
+ </section>
 </div>
-<details id="learnTip"><summary id="tipHead"></summary><div id="tipBody"></div></details>
 </div>
-<div class="card library" id="lib">
-<div class="row between searchBar"><label class="search"><i data-icon="search"></i><input type="search" placeholder="搜英文、中文、连读词组或编号" id="find" autocomplete="off"></label>
-<select id="view" aria-label="练习方式"><option value="both">中英对照</option><option value="en">只看英文</option><option value="cn">看中文复述</option><option value="blind">盲听练习</option></select></div>
-<div class="row between subline"><b id="listHead"></b><div class="row"><button id="clear" hidden>退出搜索</button><select id="sort" hidden aria-label="收藏排序"><option value="time">最近收藏</option><option value="num">编号顺序</option></select></div></div>
-<div id="items"></div></div>
-</section></div>
 <div id="create" class="section" hidden>
-<div class="pageTitle"><div><h2>导入朗读</h2><p>贴入英文或打开文件，生成两种美音和逐词高亮视频。</p></div><button id="tryDemo" class="outline">试用示例</button></div>
+<div class="pageTitle"><div><h2>导入朗读</h2><p>粘贴或导入英文，自选声音和视频。</p></div><button id="tryDemo" class="outline">试用示例</button></div>
 <div class="editorGrid"><div class="card editor" id="drop">
-<div class="row between"><label for="title">练习标题</label><small id="autosave"></small></div>
-<input id="title" maxlength="80" placeholder="可留空，自动用首行命名">
+<div class="row between"><label for="title">练习标题 <small>选填</small></label><small id="autosave"></small></div>
+<input id="title" maxlength="80" placeholder="留空时使用第一行英文">
 <div class="row between"><label for="text">英文原文</label><button id="openFile"><i data-icon="upload"></i>导入文件</button><input type="file" id="file" hidden accept=".txt,.md,.docx,.lrc,.srt,.pdf,text/plain"></div>
 <textarea id="text" spellcheck="false" placeholder="在这里粘贴英文短句、对话或整篇文章。每行一句或保留原来的段落都可以。"></textarea>
 <div class="row between"><small id="count">0 词</small><button id="reset">清空</button></div>
 <small id="fileHint"></small>
 </div>
 <div class="card config">
-<h3>朗读声音</h3><p class="muted">可同时选择两种声音</p>
+<h3>声音与视频</h3><p class="muted">选择一种声音，或同时生成两种版本。</p>
 <label class="voiceChoice"><i data-icon="wave"></i><div><b>快女声</b><small>美式英语 · 自然语速</small></div><input type="checkbox" id="wantFast" checked></label>
 <label class="voiceChoice"><i data-icon="wave"></i><div><b>慢男声</b><small>美式英语 · 清晰慢读</small></div><input type="checkbox" id="wantSlow" checked></label>
 <div class="miniVideo"><div><span>READ ALONG</span><i data-icon="film"></i></div><p>One step <mark>at</mark> a time.</p><div class="line"></div></div>
@@ -64,7 +94,7 @@
 </div></div></div>
 <div id="works" class="section" hidden>
 <div class="pageTitle"><div><h2>我的作品</h2><p id="workHint">原文、音频和视频都保存在本机。</p></div><button data-tab="create" class="primary"><i data-icon="add"></i>新建朗读</button></div>
-<div class="row workToolbar"><label class="search"><i data-icon="search"></i><input id="workQuery" type="search" placeholder="搜索标题或英文原句"></label><button id="archived" class="outline">已归档</button><button id="folder" class="outline">打开目录</button></div>
+<div class="row workToolbar"><label class="search"><i data-icon="search"></i><input id="workQuery" aria-label="搜索作品" type="search" placeholder="搜索标题或英文原句"></label><button id="archived" class="outline">已归档</button><button id="folder" class="outline">打开目录</button></div>
 <div id="shelf"></div></div>
 <div id="reader" class="section" hidden>
 <div class="back"><button data-tab="works"><i data-icon="back"></i>全部作品</button><button id="edit"><i data-icon="edit"></i>编辑副本</button></div>
@@ -83,6 +113,23 @@
 </div>
 </main>
 <div id="toast" hidden role="status"></div>
+<dialog id="sentencePanel" class="panel sentence-panel" aria-label="选择短句"></dialog>
+<dialog id="optionsPanel" class="panel practice-panel" aria-labelledby="optionsTitle">
+ <div class="panel-head"><div><h2 id="optionsTitle">练习选项</h2><small id="counter"></small></div><button class="dismiss" data-close="optionsPanel" aria-label="关闭练习选项" autofocus><i data-icon="x"></i></button></div>
+ <div class="panel-content">
+   <section><h3>播放方式</h3>
+    <select id="mode" aria-label="播放方式" hidden><option value="one">单句播放</option><option value="loop">单句循环</option><option value="list">顺序连播</option><option value="shadow">留白跟读</option><option value="shuffle">随机练习</option></select>
+    <div id="modeOptions" class="choiceGrid" role="group" aria-label="播放方式"></div>
+    <p id="modeNote" class="optionHelp"></p>
+   </section>
+   <section><h3>练习方式</h3>
+    <select id="view" aria-label="练习方式" hidden><option value="both">中英对照</option><option value="en">只看英文</option><option value="cn">看中文复述</option><option value="blind">盲听练习</option></select>
+    <div id="viewOptions" class="choiceGrid" role="group" aria-label="练习方式"></div>
+   </section>
+   <button id="downloadLine"><i data-icon="download"></i><span>下载本句音频</span></button>
+ </div>
+ <div class="optionFoot"><button class="primary" data-close="optionsPanel">完成</button></div>
+</dialog>
 <dialog id="settingsPanel" class="panel settings-panel" aria-labelledby="settingsTitle">
  <div class="panel-head"><h2 id="settingsTitle">设置</h2><button class="dismiss" data-close="settingsPanel" aria-label="关闭设置" autofocus><i data-icon="x"></i></button></div>
  <div class="panel-content">

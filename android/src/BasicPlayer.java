@@ -34,10 +34,9 @@ final class BasicPlayer {
     final ArrayList<Integer> matches=new ArrayList<>();
     final String[] terms;
     JSONObject state;
-    TextView index,en,cn,hint,info;
-    Button star,learned,prev,next;
-    EditText search;
-    String query="";
+    TextView index,en,cn,hint;
+    Button star,learned,prev,next,playButton,fastButton,slowButton,sentencePicker;
+    boolean slowVoice;
     String page="practice";
     int generation=0,here=0,group=0;
     boolean favorites=false;
@@ -53,9 +52,6 @@ final class BasicPlayer {
         terms=new String[rows.length()];
         for(int i=0;i<terms.length;i++)terms[i]=normalize(rows.getJSONArray(i).join(" ")+" "+groups.getJSONArray(i/25).getString(0));
         state=c.state(null);
-        JSONArray resume=state.optJSONArray("resume");
-        if(resume!=null&&resume.optString(1).matches("b[0-9]{1,4}"))
-            here=Math.max(0,Math.min(rows.length()-1,Integer.parseInt(resume.optString(1).substring(1))-1));
         LinearLayout root=column();root.setBackgroundColor(PAPER);root.setPadding(dp(13),dp(12),dp(13),dp(6));
         LinearLayout head=row(root);
         TextView title=label(head,"听读  ·  基础模式",18,NAVY,true);
@@ -115,12 +111,13 @@ final class BasicPlayer {
     void set(String k,Object val)throws Exception{
         state=core.state(new JSONObject().put(k,new JSONArray().put(System.currentTimeMillis()).put(val)));
     }
-    void stop(){if(player!=null){player.release();player=null;}}
+    void stop(){if(player!=null){player.release();player=null;}if(playButton!=null)playButton.setText("▶ 播放");}
     void play(File f,boolean slow)throws Exception{
         stop();
         if(f==null){
             if(matches.isEmpty())return;
-            set("resume","b"+(here+1));
+            if(!favorites)set("resume","b"+(here+1));
+            playButton.setText("■ 停止");
         }
         MediaPlayer m=new MediaPlayer();player=m;
         m.setOnErrorListener((p,a,b)->{if(player==p)stop();activity.tip("音频无法播放。");return true;});
@@ -130,11 +127,19 @@ final class BasicPlayer {
     }
     static String normalize(String v){return v.toLowerCase(Locale.ROOT).replace('‿',' ').replace("’","").replace("'","").trim();}
     void openCourse()throws Exception{
-        reset("practice");state=core.state(null);query="";group=0;
-        search=new EditText(activity);search.setSingleLine(true);search.setHint(favorites?"在收藏中搜索":"搜英文、中文或编号");
-        search.setTextSize(16);search.setInputType(InputType.TYPE_CLASS_TEXT);body.addView(search);
-        Button picker=button(row(body),"全部 40 组  ·  选择分组",true,()->{});
+        reset("practice");state=core.state(null);
+        if(!favorites){
+            JSONArray saved=state.optJSONArray("resume");
+            if(saved!=null&&saved.optString(1).matches("b[0-9]{1,4}"))
+                here=Math.max(0,Math.min(rows.length()-1,Integer.parseInt(saved.optString(1).substring(1))-1));
+        }
+        group=favorites?0:here/25+1;
+        LinearLayout title=row(body);title.setPadding(0,dp(6),0,dp(10));
+        index=label(title,"",17,NAVY,true);
+        index.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+        Button picker=button(title,"切换练习组",false,()->{});
         picker.setOnClickListener(v->call(()->{
+            stop();
             AlertDialog dialog=new AlertDialog.Builder(activity).create();
             LinearLayout outer=column();outer.setPadding(dp(12),dp(12),dp(12),dp(12));
             label(outer,"选择练习组",20,NAVY,true);
@@ -148,7 +153,8 @@ final class BasicPlayer {
                 int count=0;
                 if(j>0)for(int k=(j-1)*25;k<25*j;k++)if(flag("done",k))count++;
                 Button option=button(choices,name+(id>0?"     "+count+"/25":""),false,()->{
-                    dialog.dismiss();group=id;picker.setText(name+"  ·  切换");here=id==0?0:(id-1)*25;search.setText("");refresh(false);
+                    dialog.dismiss();group=id;here=id==0?0:(id-1)*25;refresh(false);
+                    if(!favorites)set("resume","b"+(here+1));
                 });
                 option.setTag(name);option.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
                 option.getLayoutParams().width=-1;
@@ -176,54 +182,124 @@ final class BasicPlayer {
             area.post(()->area.scrollTo(0,Math.max(0,choices.getChildAt(group).getTop()-dp(55))));
             dialog.getWindow().setLayout((int)(activity.getResources().getDisplayMetrics().widthPixels*.93),(int)(activity.getResources().getDisplayMetrics().heightPixels*.78));
         }));
-        index=label(body,"",13,GREEN,true);
-        LinearLayout box=column();box.setPadding(dp(9),dp(10),dp(9),dp(10));box.setBackground(bg(NAVY));body.addView(box);
-        en=label(box,"",25,Color.WHITE,true);en.setGravity(Gravity.CENTER);en.setTypeface(Typeface.SERIF,Typeface.BOLD);
+        LinearLayout box=column();
+        box.setPadding(dp(12),dp(12),dp(12),dp(12));box.setBackground(bg(NAVY));body.addView(box);
+        LinearLayout tools=row(box);
+        sentencePicker=button(tools,"选短句",true,this::pickSentence);
+        sentencePicker.setTextColor(Color.WHITE);sentencePicker.setBackground(bg(Color.rgb(38,83,95)));
+        star=button(tools,"☆ 收藏",false,()->{set("fav:b"+(here+1),!flag("fav",here));refresh(true);});
+        star.setBackground(bg(NAVY));star.setTextColor(MINT);
+        en=label(box,"",29,Color.WHITE,true);en.setGravity(Gravity.CENTER);en.setTypeface(Typeface.SERIF,Typeface.BOLD);
+        en.setPadding(dp(5),dp(32),dp(5),dp(5));
         cn=label(box,"",17,MINT,false);cn.setGravity(Gravity.CENTER);
-        hint=label(box,"",14,MINT,false);hint.setGravity(Gravity.CENTER);
-        LinearLayout voices=row(box);
-        button(voices,"快女声",true,()->play(null,false));
-        button(voices,"慢男声",true,()->play(null,true));
-        LinearLayout steps=row(body);
+        cn.setPadding(dp(5),dp(6),dp(5),dp(25));
+        LinearLayout steps=row(box);
         prev=button(steps,"上一句",true,()->step(-1));
+        playButton=button(steps,"▶ 播放",true,()->{
+            if(player!=null)stop();else play(null,slowVoice);
+        });
+        playButton.setTextSize(16);playButton.setTypeface(Typeface.DEFAULT_BOLD);
         next=button(steps,"下一句",true,()->step(1));
-        LinearLayout flags=row(body);
-        star=button(flags,"收藏",true,()->{set("fav:b"+(here+1),!flag("fav",here));refresh(true);});
-        learned=button(flags,"掌握",true,()->{set("done:b"+(here+1),!flag("done",here));refresh(true);});
-        info=label(body,"",14,MUTED,false);
-        label(body,"系统网页组件缺失或兼容性受限，已打开基础模式。可尝试更新或启用系统 WebView，再重新打开听读。",13,MUTED,false);
-        search.addTextChangedListener(new TextWatcher(){
+        for(Button b:new Button[]{prev,next,playButton})b.setPadding(dp(2),dp(7),dp(2),dp(7));
+        for(Button b:new Button[]{prev,next}){
+            b.setBackground(bg(NAVY));b.setTextColor(Color.WHITE);
+        }
+        LinearLayout voices=row(body);
+        voices.setPadding(0,dp(8),0,dp(6));
+        fastButton=button(voices,"快女声",true,()->{slowVoice=false;paint();play(null,false);});
+        slowButton=button(voices,"慢男声",true,()->{slowVoice=true;paint();play(null,true);});
+        LinearLayout note=row(body);
+        TextView heading=label(note,"听辨提示",16,NAVY,true);
+        heading.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+        learned=button(note,"标为掌握",false,()->{set("done:b"+(here+1),!flag("done",here));refresh(true);});
+        hint=label(body,"",15,MUTED,false);
+        refresh(true);
+    }
+    void pickSentence()throws Exception{
+        stop();
+        AlertDialog dialog=new AlertDialog.Builder(activity).create();
+        LinearLayout panel=column();panel.setPadding(dp(14),dp(12),dp(14),dp(10));
+        label(panel,"选择短句",20,NAVY,true);
+        EditText input=new EditText(activity);input.setSingleLine(true);
+        input.setHint(favorites?"在收藏中搜索":"搜全部短句、中文或编号");input.setTextSize(15);
+        panel.addView(input);
+        ListView list=new ListView(activity);
+        TextView empty=label(panel,"没有匹配的短句",15,MUTED,false);
+        panel.addView(list,new LinearLayout.LayoutParams(-1,0,1));list.setEmptyView(empty);
+        ArrayList<Integer> hits=new ArrayList<>(matches);
+        BaseAdapter adapter=new BaseAdapter(){
+            public int getCount(){return hits.size();}
+            public Integer getItem(int pos){return hits.get(pos);}
+            public long getItemId(int pos){return hits.get(pos);}
+            public View getView(int pos,View old,ViewGroup parent){
+                TextView v=old instanceof TextView?(TextView)old:new TextView(activity);
+                int n=hits.get(pos);
+                JSONArray r=rows.optJSONArray(n);
+                v.setTextSize(16);v.setPadding(dp(10),dp(13),dp(10),dp(13));
+                v.setTextColor(n==here?GREEN:NAVY);
+                v.setBackground(bg(n==here?MINT:Color.WHITE));
+                v.setText(String.format(Locale.ROOT,"%03d   %s\n%s",n+1,r.optString(0),r.optString(2)));
+                return v;
+            }
+        };
+        list.setAdapter(adapter);list.setSelection(Math.max(0,hits.indexOf(here)-1));
+        input.addTextChangedListener(new TextWatcher(){
             public void beforeTextChanged(CharSequence s,int st,int ct,int after){}
             public void onTextChanged(CharSequence s,int st,int before,int ct){}
-            public void afterTextChanged(android.text.Editable v){query=normalize(v.toString());call(()->refresh(false));}
+            public void afterTextChanged(Editable v){
+                String q=normalize(v.toString());
+                int num=q.matches("[0-9]{1,4}")?Integer.parseInt(q):-1;
+                hits.clear();
+                if(q.isEmpty())hits.addAll(matches);
+                else for(int n=0;n<rows.length();n++){
+                    if(favorites&&!flag("fav",n))continue;
+                    if(num>=0?num==n+1:terms[n].contains(q))hits.add(n);
+                }
+                adapter.notifyDataSetChanged();list.setSelection(0);
+            }
         });
-        refresh(true);
+        list.setOnItemClickListener((parent,v,pos,id)->call(()->{
+            here=hits.get(pos);if(group>0)group=here/25+1;
+            dialog.dismiss();refresh(true);play(null,slowVoice);
+        }));
+        button(row(panel),"关闭",true,dialog::dismiss);
+        panel.setFocusableInTouchMode(true);panel.requestFocus();dialog.setView(panel);dialog.show();
+        dialog.getWindow().setLayout((int)(activity.getResources().getDisplayMetrics().widthPixels*.96),
+                (int)(activity.getResources().getDisplayMetrics().heightPixels*.8));
     }
     void refresh(boolean keep)throws Exception{
         stop();matches.clear();
-        boolean number=query.matches("\\d{1,4}");int wanted=number?Integer.parseInt(query):-1;
         for(int n=0;n<rows.length();n++){
             if(favorites&&!flag("fav",n)||group>0&&n/25!=group-1)continue;
-            if(query.isEmpty()||(number?n+1==wanted:terms[n].contains(query)))matches.add(n);
+            matches.add(n);
         }
         if(!keep||!matches.contains(here))here=matches.isEmpty()?0:matches.get(0);
         paint();
     }
     void step(int by)throws Exception{
-        int j=matches.indexOf(here)+by;
-        if(j>=0&&j<matches.size()){here=matches.get(j);paint();play(null,false);}
+        int pos=matches.indexOf(here)+by;
+        if(pos>=0&&pos<matches.size()){here=matches.get(pos);paint();play(null,slowVoice);}
     }
     void paint()throws Exception{
         int i=matches.indexOf(here);
-        prev.setEnabled(i>0);next.setEnabled(i>=0&&i+1<matches.size());star.setEnabled(i>=0);learned.setEnabled(i>=0);
-        if(i<0){index.setText("共 0 句");en.setText("暂无匹配");cn.setText(favorites?"在练习中点星标收藏。":"请更换关键词或分组。");hint.setText("");info.setText("");return;}
+        index.setText(group>0?String.format(Locale.ROOT,"第 %02d 组\n%s",group,groups.getJSONArray(group-1).getString(0)):
+            favorites?"全部收藏":"全部练习组");
+        sentencePicker.setText("选短句  "+(i+1)+" / "+matches.size());
+        prev.setEnabled(i>0);next.setEnabled(i>=0&&i+1<matches.size());
+        prev.setAlpha(prev.isEnabled()?1f:.42f);next.setAlpha(next.isEnabled()?1f:.42f);
+        for(Button button:new Button[]{star,learned,playButton,fastButton,slowButton})button.setEnabled(i>=0);
+        fastButton.setTextColor(!slowVoice?Color.WHITE:GREEN);fastButton.setBackground(bg(!slowVoice?GREEN:MINT));
+        slowButton.setTextColor(slowVoice?Color.WHITE:GREEN);slowButton.setBackground(bg(slowVoice?GREEN:MINT));
+        if(i<0){
+            en.setText("暂无匹配");cn.setText(favorites?"在练习中点星标收藏。":"请更换分组。");
+            hint.setText("");star.setText("☆ 收藏");learned.setText("标为掌握");return;
+        }
         JSONArray v=rows.getJSONArray(here);
         String k=v.getString(1);
-        index.setText(String.format(Locale.ROOT,"%03d   ·   ",here+1)+groups.getJSONArray(here/25).getString(0));
         en.setText(v.getString(0).replace(k.replace('‿',' '),k));cn.setText(v.getString(2));hint.setText(v.getString(3));
         star.setText(flag("fav",here)?"★ 已收藏":"☆ 收藏");learned.setText(flag("done",here)?"已掌握":"标为掌握");
-        info.setText((favorites?"收藏":"练习")+"   "+(i+1)+" / "+matches.size()+" 句");
     }
+
     void editor()throws Exception{
         reset("editor");
         label(body,"粘贴英文朗读",21,NAVY,true);
