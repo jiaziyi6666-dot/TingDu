@@ -54,6 +54,13 @@ try:
     for pref,value in [('gap','auto'),('size','normal'),('voice','fast')]:
         pg.click(f'[data-pref="{pref}"] [data-value="{value}"]')
     pg.click('[data-close="settingsPanel"]')
+    def practice_option(key):
+        pg.click('#practiceOptions')
+        pg.click(f'[data-choice="{key}"]')
+        pg.click('.optionFoot button')
+    assert '切换练习组' in pg.inner_text('#allGroups')
+    assert [pg.inner_text('#'+btn) for btn in ('prev','play','next')]==['上一句','播放','下一句']
+    assert pg.is_visible('#listDock #lib') and pg.is_hidden('#chooseSentence')
     pg.click('#allGroups')
     assert pg.locator('#choices [data-folder]').count()==41
     pg.click('#topics [data-topic="1"]')
@@ -64,6 +71,24 @@ try:
     pg.set_viewport_size({'width':360,'height':792})
     pg.click('#smallGroups');pg.fill('#groupQuery','024');pg.keyboard.press('Enter')
     assert pg.evaluate("current==='b24' && scope===1")
+    assert pg.is_hidden('#lib') and pg.is_visible('#chooseSentence')
+    pg.click('#chooseSentence')
+    pg.fill('#find','1000')
+    pg.keyboard.press('Escape')
+    until("!$('sentencePanel').open && current==='b24' && scope===1 && !query")
+    pg.click('#chooseSentence');pg.fill('#find','151');pg.click('[data-id=b151]')
+    until("!$('sentencePanel').open && current==='b151' && scope===7 && !query && queue.length===25")
+    pg.click('#next');until("current==='b152'")
+    pg.click('#prev');until("current==='b151'")
+    pg.click('#tipHead');assert pg.is_visible('#learnTip')
+    pg.click('#tipHead');assert pg.is_hidden('#learnTip')
+    practice_option('cn')
+    assert pg.is_hidden('#english') and pg.is_visible('#zh')
+    practice_option('both')
+    pg.click('#practiceOptions')
+    with pg.expect_download() as clip:pg.click('#downloadLine')
+    assert clip.value.path().stat().st_size>2000
+    pg.click('.optionFoot button')
     pg.click('#smallGroups');pg.fill('#groupQuery','did you hear that')
     pg.click('[data-folder="7"]')
     assert pg.evaluate("current==='b151' && scope===7")
@@ -71,12 +96,12 @@ try:
     pg.set_viewport_size({'width':1250,'height':940})
     pg.fill('#find','151');pg.click('[data-id=b151]');until('playing&&audio.currentTime>.025')
     pg.click('#fav');pg.click('#clear')
-    pg.select_option('#mode','shadow')
+    practice_option('shadow')
     if not pg.evaluate('playing'):pg.click('#play')
     until("playing&&voice==='slow'");until("phase===2 && playing");until("current==='b152'");pg.click('#play');pg.click('#fav')
-    pg.select_option('#view','blind');assert pg.is_hidden('#english')
+    practice_option('blind');assert pg.is_hidden('#english')
     pg.click('#reveal');assert pg.is_visible('#english')
-    pg.select_option('#view','both')
+    practice_option('both')
     pg.fill('#find','counterexample');assert pg.evaluate('queue')==['b699']
     pg.fill('#find','打车');assert pg.evaluate('queue.length')>=2
     pg.click('#clear')
@@ -85,7 +110,7 @@ try:
     assert pg.locator('#choices [data-folder]').count()==5
     pg.click('#choices [data-folder="all"]')
     pg.fill('#find','did you');assert pg.evaluate('queue')==['b151']
-    pg.click('#done');pg.click('#clear');pg.click('[data-group=todo]');assert pg.evaluate('queue')==['b152']
+    pg.click('#done');pg.click('#clear');pg.click('#allGroups');pg.click('[data-folder=todo]');assert pg.evaluate('queue')==['b152']
     pg.click('#settingsBtn');pg.wait_for_selector('#settingsPanel');pg.click('#sync');pg.wait_for_selector('#connect');pg.click('#connect')
     pg.wait_for_selector('.addr');assert '127.0.0.1' in pg.inner_text('.addr')
     pg.click('#stopPair');pg.wait_for_timeout(750)
@@ -112,10 +137,12 @@ try:
     for width in [320,360,400,430,760,920,1030,1366]:
         pg.set_viewport_size({'width':width,'height':795})
         assert pg.evaluate("document.body.scrollWidth<=innerWidth+1"),width
-        for button,panel in [('#settingsBtn','settingsPanel'),('#smallGroups' if width<=900 else '#allGroups','groupPanel')]:
+        panels=[('#settingsBtn','settingsPanel'),('#smallGroups' if width<=900 else '#allGroups','groupPanel'),('#practiceOptions','optionsPanel')]
+        if width<=900:panels.append(('#chooseSentence','sentencePanel'))
+        for button,panel in panels:
             pg.click(button)
             assert pg.evaluate("(id)=>$(id).scrollWidth<=$(id).clientWidth+1 && $(id).clientHeight<=innerHeight+1",panel),width
-            pg.click(f'[data-close="{panel}"]')
+            pg.locator(f'[data-close="{panel}"]').first.click()
     pg.reload();pg.wait_for_selector('#main')
     pg.click('nav [data-tab=favs]');assert pg.evaluate('queue.length')==3
     pg.click('[data-tab=works]');pg.click('.work')
@@ -125,7 +152,7 @@ try:
     pg.click('#archived');pg.click('.work');pg.click('#archive');pg.wait_for_timeout(750)
     assert pg.evaluate("favEntries().length")==3
     assert not errs,errs
-    print('PASS packaged server, settings, searchable groups, A/B, videos, saved stars, archive, downloads, local sync setup, 8 widths')
+    print('PASS packaged server, settings, focus controls, searchable groups and sentence picker, A/B, videos, saved stars, archive, downloads, local sync setup, 8 widths')
     b.close()
 finally:
     app.stdin.write(b'stop\n');app.stdin.flush()
