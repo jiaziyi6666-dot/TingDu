@@ -1,6 +1,5 @@
 package study.tingdu.reader;
 
-import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -39,7 +38,12 @@ final class Updates {
     private volatile String status="idle",message="",retry="check";
     private volatile JSONObject release;
     private volatile long received;
-    private final File target;
+    private volatile File target;
+    private final android.content.SharedPreferences journal;
+    private final android.os.Handler main=new android.os.Handler(android.os.Looper.getMainLooper());
+    private volatile boolean resumed,exporting;
+    private String justUpdated;
+    static final int EXPORT_REQUEST=403;
 
     Updates(Core core) throws Exception {
         app=core;
@@ -48,12 +52,16 @@ final class Updates {
         }
         prefs=app.context.getSharedPreferences("update-sources",0);
         loadSources();
-        target=UpdateProvider.file(app.context);
-        // Discard the old downloaded package after a successful installation.
-        if (target.isFile()) {
-            PackageInfo old=app.context.getPackageManager().getPackageArchiveInfo(target.getPath(),0);
-            if (old==null || code(old)<=cfg.getInt("code")) target.delete();
+        journal=InstallResult.journal(app.context);
+        PackageManager pm=core.context.getPackageManager();
+        PackageInfo info=pm.getPackageInfo(core.context.getPackageName(),0);
+        cfg.put("code",code(info)).put("version",info.versionName);
+        File legacy=new File(app.context.getCacheDir(),"TingDu-release.apk");
+        if(legacy.isFile()){
+            PackageInfo old=pm.getPackageArchiveInfo(legacy.getAbsolutePath(),0);
+            if(old==null||code(old)<=code(info))legacy.delete();
         }
+        restore();
     }
     void attach(MainActivity a){activity=new WeakReference<>(a);}
     boolean busy(){return running;}
@@ -207,6 +215,7 @@ final class Updates {
             }
             r.getJSONArray("notes");
             compare(r.getString("version"),cfg.getString("version"));
+            r.put("_proof",new String(data,Core.utf));
             return r;
         }catch(Exception e){throw new Bad("版本清单签名或格式校验失败，已停止更新。");}
     }
@@ -312,7 +321,12 @@ final class Updates {
         measure(ids,r,false,all?8000:3500);
         checkCancel();probing=false;
         if(diff==0){release=null;status="current";return;}
-        release=r;received=part().length();status="available";
+        target=cached(r);release=r;
+        if(target.isFile()){
+            try{ready();return;}catch(InterruptedIOException e){throw e;}
+            catch(Exception invalid){target.delete();}
+        }
+        received=part().length();status="available";
     }
 
 
@@ -432,7 +446,7 @@ final class Updates {
         JSONObject item=artifact();
         long total=item.getLong("size");
         if(target.isFile()&&target.length()==total&&hash(target).equals(item.getString("sha256"))){
-            validate(target);received=total;status="ready";return;
+            ready();return;
         }
         File partial=part();
         if(partial.length()>total)throw new Bad("暂存文件大小异常，已停止写入。");
@@ -480,48 +494,218 @@ final class Updates {
         }
         checkCancel();
         Files.move(partial.toPath(),target.toPath(),StandardCopyOption.REPLACE_EXISTING);
-        validate(target);status="ready";message="";
+        ready();
     }
 
 
-    private void install()throws Exception{
-        if(app.busy()||app.sync.busy())throw new Bad("请先等待生成和同步任务完成。");
+    private String currentVersion() {
+        try {
+            return app.context.getPackageManager().getPackageInfo(app.context.getPackageName(),0).versionName;
+        } catch (PackageManager.NameNotFoundException e) {
+            return cfg.optString("version");
+        }
+    }
+    private File cached(JSONObject spec)throws Exception{
+        String sha=spec.getJSONObject("assets").getJSONObject(APK).getString("sha256");
+        return new File(app.context.getCacheDir(),"TingDu-"+spec.getInt("code")+"-"+sha+".apk");
+    }
+    private void ready()throws Exception{
         validate(target);
-        Activity a=activity.get();
-        if(a==null||a.isFinishing())throw new Bad("请返回听读，再点安装。");
-        a.runOnUiThread(()->{
-            try{
-                if(!a.getPackageManager().canRequestPackageInstalls()){
-                    status="permission";permissionPending=true;
-                    a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+a.getPackageName())));
-                    return;
-                }
-                Intent view=new Intent(Intent.ACTION_VIEW);
-                view.setDataAndType(UpdateProvider.APK,"application/vnd.android.package-archive");
-                view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                installerOpened=true;status="installing";a.startActivity(view);
-            }catch(Exception e){
-                permissionPending=false;installerOpened=false;message="系统无法打开安装界面，请使用 GitHub 发行页的 APK。";status="ready";
-            }
-        });
+        // Keep only the latest completed APK in our private cache. Partial transfers are separate.
+        File[] files=app.context.getCacheDir().listFiles();
+        if(files!=null)for(File f:files)
+            if(!f.equals(target)&&f.getName().matches("TingDu-[0-9]+-[0-9a-f]{64}\\.apk"))f.delete();
+        journal.edit().putString(InstallResult.RECEIPT,release.getString("_proof"))
+            .remove(InstallResult.NOTE).apply();
+        received=target.length();message="";status="ready";
     }
-    void onResume(Activity a){
+    private void restore(){
+        String proof=journal.getString(InstallResult.RECEIPT,null);
+        if(proof==null)return;
+        try{
+            JSONObject spec=verify(proof.getBytes(Core.utf));
+            File apk=cached(spec);
+            if(matchesInstalled(spec)){
+                journal.edit().clear().apply();
+                apk.delete();
+                justUpdated=spec.getString("version");
+                return;
+            }
+            if(spec.getLong("code")<=cfg.getLong("code")||!apk.isFile()){
+                journal.edit().clear().apply();
+                if(apk.isFile())apk.delete();
+                return;
+            }
+            // Restore from a signed receipt, never just from an APK found in cache.
+            release=spec;target=apk;running=true;status="restoring";
+            executor.submit(()->{
+                try{
+                    validate(target);
+                    received=target.length();
+                    String note=journal.getString(InstallResult.NOTE,"");
+                    if(note.isEmpty()){message="";status="ready";}
+                    else incomplete(note);
+                }catch(Exception e){
+                    journal.edit().clear().apply();release=null;status="idle";
+                }finally{running=false;}
+            });
+        }catch(Exception ignored){journal.edit().clear().apply();}
+    }
+    private boolean matchesInstalled(JSONObject expected){
+        try{
+            PackageInfo now=app.context.getPackageManager().getPackageInfo(app.context.getPackageName(),0);
+            return expected!=null&&code(now)==expected.getLong("code")&&now.versionName.equals(expected.getString("version"));
+        }catch(Exception e){return false;}
+    }
+    private synchronized void incomplete(String why){
+        permissionPending=false;installerOpened=false;
+        journal.edit().putString(InstallResult.NOTE,why).apply();
+        retry="install";message=why+" 当前仍为 "+currentVersion()+"。";status="incomplete";
+    }
+    private MainActivity foreground(){
+        MainActivity a=activity.get();
+        return a!=null&&resumed&&!a.isFinishing()&&!a.isDestroyed()?a:null;
+    }
+    private void install()throws Exception{
+        if(app.busy()||app.sync.busy()){
+            incomplete("请先等待生成或同步完成。");return;
+        }
+        validate(target);
+        final MainActivity a=foreground();
+        if(a==null){incomplete("请返回听读，再点安装。");return;}
+        if(!a.getPackageManager().canRequestPackageInstalls()){
+            a.runOnUiThread(()->{
+                if(a!=foreground()){incomplete("请返回听读后重试。");return;}
+                status="permission";permissionPending=true;
+                journal.edit().putString(InstallResult.NOTE,"返回后请再次确认安装。").apply();
+                try{
+                    a.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:"+a.getPackageName())));
+                }catch(RuntimeException e){incomplete("无法打开系统授权页。");}
+            });
+            return;
+        }
+        installerOpened=false;permissionPending=false;
+        try{
+            InstallResult.submit(app.context,target,release,artifact().getString("sha256"));
+            synchronized(this){
+                // The system callback may already have arrived on the main thread.
+                if(status.equals("preparing"))status="installing";
+                if(status.equals("installing")&&!installerOpened){
+                    int id=journal.getInt(InstallResult.SESSION,-1);
+                    main.postDelayed(()->{
+                        if(status.equals("installing")&&!installerOpened&&id==journal.getInt(InstallResult.SESSION,-1))
+                            reconcile("系统未返回安装结果，请重试或保存 APK。");
+                    },45000);
+                }
+            }
+        }catch(Exception e){
+            incomplete("未能提交系统安装，请检查可用空间或保存 APK 后手动安装。");
+        }
+    }
+
+    // The package installer, not a WebView or VIEW intent, owns the confirmation screen.
+    synchronized void confirm(int id,Intent prompt){
+        if(id!=journal.getInt(InstallResult.SESSION,-1)||!status.matches("installing|preparing"))return;
+        MainActivity a=foreground();
+        if(a==null||prompt==null){incomplete("请返回听读，重新发起系统确认。");return;}
+        try{
+            installerOpened=true;status="installing";
+            a.startActivity(prompt);
+        }catch(RuntimeException e){incomplete("未能打开系统确认窗口。");}
+    }
+    synchronized void result(int id,int code){
+        if(id!=journal.getInt(InstallResult.SESSION,-1)||release==null)return;
+        if(!status.matches("installing|preparing|incomplete"))return;
+        reconcile(code==android.content.pm.PackageInstaller.STATUS_SUCCESS?
+            "系统尚未确认版本已更新。":InstallResult.failure(code));
+    }
+    private synchronized void reconcile(String reason){
+        if(matchesInstalled(release)){
+            journal.edit().clear().apply();
+            installerOpened=false;permissionPending=false;
+            message="系统已确认安装 "+currentVersion()+"。";status="installed";
+        }else incomplete(reason);
+    }
+    void onPause(MainActivity a){
+        if(activity.get()==a)resumed=false;
+    }
+    void onResume(MainActivity a){
+        if(activity.get()!=a)return;
+        resumed=true;
+        if(justUpdated!=null){
+            a.tip("已更新至听读 "+justUpdated);justUpdated=null;
+        }
         if(permissionPending){
             permissionPending=false;
             if(a.getPackageManager().canRequestPackageInstalls()){
-                try{status="ready";action("install");}catch(Exception ignored){status="ready";}
+                try{action("install");}catch(Exception e){incomplete("请再次点击安装。");}
             }else status="permission";
-        }else if(installerOpened){installerOpened=false;status="ready";}
+        }else if(installerOpened){
+            final int id=journal.getInt(InstallResult.SESSION,-1);
+            main.postDelayed(()->{
+                if(resumed&&installerOpened&&status.equals("installing")&&
+                    journal.getInt(InstallResult.SESSION,-1)==id)
+                    reconcile("已返回听读，系统尚未完成更新。");
+            },2500);
+        }
     }
+
+    private void export()throws Exception{
+        validate(target);
+        MainActivity a=foreground();
+        if(a==null){message="请返回听读后再保存。";status="ready";return;}
+        String name=InstallResult.name(release);
+        a.runOnUiThread(()->{
+            try{
+                if(a!=foreground())throw new IllegalStateException();
+                exporting=true;
+                Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType(InstallResult.MIME).putExtra(Intent.EXTRA_TITLE,name);
+                a.startActivityForResult(i,EXPORT_REQUEST);
+            }catch(RuntimeException e){
+                exporting=false;message="无法打开保存窗口，请使用正式发行页的安装包。";status="ready";
+            }
+        });
+    }
+    synchronized void exportTo(Uri uri){
+        if(!exporting||!status.equals("saving")||release==null)return;
+        exporting=false;
+        if(uri==null||!"content".equals(uri.getScheme())){
+            message="已取消保存，仍可安装。";status="ready";return;
+        }
+        running=true;
+        executor.submit(()->{
+            try{
+                validate(target);
+                try(OutputStream out=app.context.getContentResolver().openOutputStream(uri,"wt")){
+                    if(out==null)throw new IOException();
+                    InstallResult.copy(target,out,artifact().getString("sha256"));
+                }
+                message="已将 "+release.getString("version")+" 安装包保存到所选位置。请用系统文件管理打开刚保存的文件，确认版本后覆盖安装。";
+                status="saved";
+            }catch(Exception e){
+                message="保存失败，请换一个位置并检查剩余空间。请勿安装未写完的文件。";
+                status="ready";
+            }finally{running=false;}
+        });
+    }
+
+
     private void job(String action){
         try{
             if(action.equals("check")||action.equals("test"))check(action.equals("test"));
             else if(action.equals("download"))download();
+            else if(action.equals("export"))export();
             else install();
         }catch(Exception e){
             if(!cancelled){
-                retry=action.equals("download")?"download":action.equals("install")&&target.isFile()?"install":"check";
-                message=e instanceof Bad?e.getMessage():"线路中断，请更换下载源后重试。离线练习不受影响。";
+                boolean local=action.equals("install")||action.equals("export");
+                if(local){
+                    try{received=part().length();}catch(Exception ignored){received=0;}
+                }
+                retry=action.equals("download")||local?"download":"check";
+                message=e instanceof Bad?e.getMessage():local?"本地安装包不可用，请重新下载。":"线路中断，请更换下载源后重试。离线练习不受影响。";
                 status="failed";
             }
         }finally{
@@ -570,14 +754,23 @@ final class Updates {
             saveSources();
         }else if(op.equals("cancel")&&(status.equals("checking")||status.equals("downloading"))){
             status="cancelling";cancelled=true;disconnect();
-        }else if(op.equals("test")&&measured!=null&&!testing&&!status.matches("checking|preparing|cancelling|installing")){
+        }else if(op.equals("test")&&measured!=null&&!testing&&!status.matches("checking|preparing|restoring|saving|cancelling|installing")){
             startTest();
-        }else if(!running&&op.matches("check|test|download|install")&&(!testing||op.matches("download|install"))){
+        }else if(!running&&!status.matches("installing|saving|preparing|restoring")&&op.matches("check|test|download|install|export")&&(!testing||op.matches("download|install|export"))){
             if(op.equals("check")||op.equals("test")){
+                InstallResult.discard(app.context);
+                permissionPending=false;installerOpened=false;
                 status="checking";release=null;measured=null;received=0;scores.clear();checkedVia="";current="";
             }else if(release==null)throw new IOException("请先检查更新。");
             else if(op.equals("download")){status="downloading";received=part().length();}
-            else{if(!target.isFile()||!status.matches("ready|permission|installing|failed"))throw new IOException("请先重新下载更新包。");status="preparing";}
+            else{
+                if(!status.matches("ready|permission|incomplete|saved"))throw new IOException("请先下载并校验安装包。");
+                if(target==null||!target.isFile()){
+                    received=part().length();status="failed";retry="download";message="安装包已被清理，请重新下载。";
+                    return action("status");
+                }
+                status=op.equals("export")?"saving":"preparing";
+            }
             running=true;cancelled=false;message="";
             executor.submit(()->job(op));
         }
@@ -588,13 +781,13 @@ final class Updates {
                 .put("status",s==null?"":s.optString("status")).put("speed",s==null?0:s.optLong("speed"))
                 .put("latency",s==null?0:s.optLong("latency")));
         }
-        JSONObject obj=new JSONObject().put("platform","android").put("current",cfg.getString("version"))
+        JSONObject obj=new JSONObject().put("platform","android").put("current",currentVersion())
             .put("status",status).put("retry",retry).put("message",message).put("received",received)
             .put("source",preferred).put("using",current).put("connecting",connecting).put("sources",list)
             .put("testing",testing).put("probing",probing).put("switching",switching)
             .put("checkedVia",checkedVia).put("speed",now()-lastTick>2000?0:speed);
         JSONObject rel=release;
-        if(rel!=null)obj.put("latest",rel.getString("version")).put("notes",rel.getJSONArray("notes"))
+        if(rel!=null)obj.put("filename",InstallResult.name(rel)).put("latest",rel.getString("version")).put("notes",rel.getJSONArray("notes"))
             .put("size",rel.getJSONObject("assets").getJSONObject(APK).getLong("size"));
         return obj;
     }

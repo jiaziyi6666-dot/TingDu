@@ -79,7 +79,13 @@ def pack(args):
     if output/'TingDu-Android.apk'!=apk:shutil.copy2(apk,output/'TingDu-Android.apk')
     windows(build,output)
     names=[updater.FULL,updater.SMALL,'TingDu-Android.apk','TingDu-1000-Audio.zip','TingDu-1000.pdf','TingDu-Guide.pdf']
+    # Keep the stable name required by old updaters and provide a clearly
+    # versioned, byte-identical file for manual installation from Downloads.
+    manual="TingDu-Android-"+cfg["version"]+".apk"
+    shutil.copyfile(output/"TingDu-Android.apk",output/manual)
+    names.append(manual)
     assets={name:{'sha256':updater.digest(output/name),'size':(output/name).stat().st_size} for name in names}
+    require(assets[manual]==assets["TingDu-Android.apk"],"Manual APK differs from the update package")
     # Keep the signed envelope below the 64 KiB read limit of older clients.
     # Per-block hashes protect resumable transfers even if a mirror serves wrong bytes.
     for name in names[:3]:
