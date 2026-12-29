@@ -23,8 +23,9 @@ import java.util.Locale;
 
 /** Native course browser for devices with no working system WebView. Uses the regular data store. */
 final class BasicPlayer {
-    static final int NAVY=Color.rgb(16,52,72), GREEN=Color.rgb(0,111,98),
-            MUTED=Color.rgb(77,100,105), MINT=Color.rgb(218,243,232), PAPER=Color.rgb(246,248,244);
+    final boolean dark;
+    final int textColor,secondary,surface,base;
+    EditText draftInput;
     final MainActivity activity;
     final Core core;
     final JSONArray rows,groups;
@@ -45,6 +46,11 @@ final class BasicPlayer {
 
     BasicPlayer(MainActivity a,Core c)throws Exception{
         activity=a;core=c;
+        dark=a.darkTheme();
+        textColor=dark?0xffededed:0xff252525;
+        secondary=dark?0xffb7b7b7:0xff565654;
+        surface=dark?0xff2c2c2c:0xfff0f0ef;
+        base=dark?0xff191919:Color.WHITE;
         try(InputStream input=c.context.getAssets().open("site/course.json")){
             JSONObject book=new JSONObject(new String(Core.bytes(input,3000000),Core.utf));
             rows=book.getJSONArray("rows");groups=book.getJSONArray("groups");
@@ -52,9 +58,9 @@ final class BasicPlayer {
         terms=new String[rows.length()];
         for(int i=0;i<terms.length;i++)terms[i]=normalize(rows.getJSONArray(i).join(" ")+" "+groups.getJSONArray(i/25).getString(0));
         state=c.state(null);
-        LinearLayout root=column();root.setBackgroundColor(PAPER);root.setPadding(dp(13),dp(12),dp(13),dp(6));
+        LinearLayout root=column();root.setBackgroundColor(base);root.setPadding(dp(13),dp(12),dp(13),dp(6));
         LinearLayout head=row(root);
-        TextView title=label(head,"听读  ·  基础模式",18,NAVY,true);
+        TextView title=label(head,"听读  ·  基础模式",18,textColor,true);
         title.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
         button(head,"设置",false,this::settings);
         scroll=new ScrollView(a);scroll.setFillViewport(false);
@@ -87,7 +93,7 @@ final class BasicPlayer {
         LinearLayout p=new LinearLayout(activity);p.setGravity(Gravity.CENTER_VERTICAL);parent.addView(p,new LinearLayout.LayoutParams(-1,-2));return p;
     }
     GradientDrawable bg(int color){
-        GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(12));return d;
+        GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(19));return d;
     }
     TextView label(LinearLayout parent,String s,int size,int color,boolean bold){
         TextView t=new TextView(activity);t.setTextSize(size);t.setTextColor(color);
@@ -96,8 +102,8 @@ final class BasicPlayer {
     }
     Button button(LinearLayout parent,String s,boolean grow,Action action){
         Button b=new Button(activity);b.setAllCaps(false);b.setText(s);b.setTextSize(14);
-        b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(10),dp(7),dp(10),dp(7));
-        b.setTextColor(GREEN);b.setBackground(bg(MINT));b.setOnClickListener(v->call(action));
+        b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(dp(44));b.setPadding(dp(10),dp(7),dp(10),dp(7));
+        b.setTextColor(textColor);b.setBackground(bg(surface));b.setOnClickListener(v->call(action));
         LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(grow?0:-2,-2,grow?1:0);
         params.setMargins(dp(3),dp(4),dp(3),dp(4));parent.addView(b,params);return b;
     }
@@ -135,14 +141,14 @@ final class BasicPlayer {
         }
         group=favorites?0:here/25+1;
         LinearLayout title=row(body);title.setPadding(0,dp(6),0,dp(10));
-        index=label(title,"",17,NAVY,true);
+        index=label(title,"",17,textColor,true);
         index.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
         Button picker=button(title,"切换练习组",false,()->{});
         picker.setOnClickListener(v->call(()->{
             stop();
             AlertDialog dialog=new AlertDialog.Builder(activity).create();
             LinearLayout outer=column();outer.setPadding(dp(12),dp(12),dp(12),dp(12));
-            label(outer,"选择练习组",20,NAVY,true);
+            label(outer,"选择练习组",20,textColor,true);
             EditText filter=new EditText(activity);filter.setHint("搜组名或组号");filter.setSingleLine(true);
             outer.addView(filter);
             ScrollView area=new ScrollView(activity);LinearLayout choices=column();area.addView(choices);
@@ -158,9 +164,9 @@ final class BasicPlayer {
                 });
                 option.setTag(name);option.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);
                 option.getLayoutParams().width=-1;
-                option.setBackground(bg(j==group?GREEN:PAPER));option.setTextColor(j==group?Color.WHITE:NAVY);
+                option.setBackground(bg(j==group?textColor:base));option.setTextColor(j==group?base:textColor);
             }
-            TextView empty=label(outer,"没有匹配的练习组，请试试组号或组名。",14,MUTED,false);
+            TextView empty=label(outer,"没有匹配的练习组，请试试组号或组名。",14,secondary,false);
             empty.setVisibility(View.GONE);
             filter.addTextChangedListener(new TextWatcher(){
                 public void beforeTextChanged(CharSequence s,int st,int ct,int after){}
@@ -183,48 +189,48 @@ final class BasicPlayer {
             dialog.getWindow().setLayout((int)(activity.getResources().getDisplayMetrics().widthPixels*.93),(int)(activity.getResources().getDisplayMetrics().heightPixels*.78));
         }));
         LinearLayout box=column();
-        box.setPadding(dp(12),dp(12),dp(12),dp(12));box.setBackground(bg(NAVY));body.addView(box);
+        box.setPadding(dp(12),dp(12),dp(12),dp(12));box.setBackground(bg(base));body.addView(box);
         LinearLayout tools=row(box);
         sentencePicker=button(tools,"选短句",true,this::pickSentence);
-        sentencePicker.setTextColor(Color.WHITE);sentencePicker.setBackground(bg(Color.rgb(38,83,95)));
+        sentencePicker.setTextColor(textColor);sentencePicker.setBackground(bg(surface));
         star=button(tools,"☆ 收藏",false,()->{set("fav:b"+(here+1),!flag("fav",here));refresh(true);});
-        star.setBackground(bg(NAVY));star.setTextColor(MINT);
-        en=label(box,"",29,Color.WHITE,true);en.setGravity(Gravity.CENTER);en.setTypeface(Typeface.SERIF,Typeface.BOLD);
+        star.setBackground(bg(base));star.setTextColor(textColor);
+        en=label(box,"",32,textColor,true);en.setGravity(Gravity.CENTER);en.setTypeface(Typeface.SANS_SERIF,Typeface.BOLD);
         en.setPadding(dp(5),dp(32),dp(5),dp(5));
-        cn=label(box,"",17,MINT,false);cn.setGravity(Gravity.CENTER);
+        cn=label(box,"",17,secondary,false);cn.setGravity(Gravity.CENTER);
         cn.setPadding(dp(5),dp(6),dp(5),dp(25));
         LinearLayout steps=row(box);
         prev=button(steps,"上一句",true,()->step(-1));
         playButton=button(steps,"▶ 播放",true,()->{
             if(player!=null)stop();else play(null,slowVoice);
         });
-        playButton.setTextSize(16);playButton.setTypeface(Typeface.DEFAULT_BOLD);
+        playButton.setBackground(bg(textColor));playButton.setTextColor(base);playButton.setTextSize(16);playButton.setTypeface(Typeface.DEFAULT_BOLD);
         next=button(steps,"下一句",true,()->step(1));
         for(Button b:new Button[]{prev,next,playButton})b.setPadding(dp(2),dp(7),dp(2),dp(7));
         for(Button b:new Button[]{prev,next}){
-            b.setBackground(bg(NAVY));b.setTextColor(Color.WHITE);
+            b.setBackground(bg(base));b.setTextColor(textColor);
         }
         LinearLayout voices=row(body);
         voices.setPadding(0,dp(8),0,dp(6));
         fastButton=button(voices,"快女声",true,()->{slowVoice=false;paint();play(null,false);});
         slowButton=button(voices,"慢男声",true,()->{slowVoice=true;paint();play(null,true);});
         LinearLayout note=row(body);
-        TextView heading=label(note,"听辨提示",16,NAVY,true);
+        TextView heading=label(note,"听辨提示",16,textColor,true);
         heading.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
         learned=button(note,"标为掌握",false,()->{set("done:b"+(here+1),!flag("done",here));refresh(true);});
-        hint=label(body,"",15,MUTED,false);
+        hint=label(body,"",15,secondary,false);
         refresh(true);
     }
     void pickSentence()throws Exception{
         stop();
         AlertDialog dialog=new AlertDialog.Builder(activity).create();
         LinearLayout panel=column();panel.setPadding(dp(14),dp(12),dp(14),dp(10));
-        label(panel,"选择短句",20,NAVY,true);
+        label(panel,"选择短句",20,textColor,true);
         EditText input=new EditText(activity);input.setSingleLine(true);
         input.setHint(favorites?"在收藏中搜索":"搜全部短句、中文或编号");input.setTextSize(15);
         panel.addView(input);
         ListView list=new ListView(activity);
-        TextView empty=label(panel,"没有匹配的短句",15,MUTED,false);
+        TextView empty=label(panel,"没有匹配的短句",15,secondary,false);
         panel.addView(list,new LinearLayout.LayoutParams(-1,0,1));list.setEmptyView(empty);
         ArrayList<Integer> hits=new ArrayList<>(matches);
         BaseAdapter adapter=new BaseAdapter(){
@@ -236,8 +242,8 @@ final class BasicPlayer {
                 int n=hits.get(pos);
                 JSONArray r=rows.optJSONArray(n);
                 v.setTextSize(16);v.setPadding(dp(10),dp(13),dp(10),dp(13));
-                v.setTextColor(n==here?GREEN:NAVY);
-                v.setBackground(bg(n==here?MINT:Color.WHITE));
+                v.setTextColor(textColor);
+                v.setBackground(bg(n==here?surface:base));
                 v.setText(String.format(Locale.ROOT,"%03d   %s\n%s",n+1,r.optString(0),r.optString(2)));
                 return v;
             }
@@ -288,8 +294,8 @@ final class BasicPlayer {
         prev.setEnabled(i>0);next.setEnabled(i>=0&&i+1<matches.size());
         prev.setAlpha(prev.isEnabled()?1f:.42f);next.setAlpha(next.isEnabled()?1f:.42f);
         for(Button button:new Button[]{star,learned,playButton,fastButton,slowButton})button.setEnabled(i>=0);
-        fastButton.setTextColor(!slowVoice?Color.WHITE:GREEN);fastButton.setBackground(bg(!slowVoice?GREEN:MINT));
-        slowButton.setTextColor(slowVoice?Color.WHITE:GREEN);slowButton.setBackground(bg(slowVoice?GREEN:MINT));
+        fastButton.setTextColor(!slowVoice?base:textColor);fastButton.setBackground(bg(!slowVoice?textColor:surface));
+        slowButton.setTextColor(slowVoice?base:textColor);slowButton.setBackground(bg(slowVoice?textColor:surface));
         if(i<0){
             en.setText("暂无匹配");cn.setText(favorites?"在练习中点星标收藏。":"请更换分组。");
             hint.setText("");star.setText("☆ 收藏");learned.setText("标为掌握");return;
@@ -302,8 +308,8 @@ final class BasicPlayer {
 
     void editor()throws Exception{
         reset("editor");
-        label(body,"粘贴英文朗读",21,NAVY,true);
-        EditText input=new EditText(activity);input.setHint("在这里输入英文");input.setMinLines(4);input.setTextSize(16);
+        label(body,"粘贴英文朗读",21,textColor,true);
+        EditText input=new EditText(activity);draftInput=input;input.setHint("在这里输入英文");input.setMinLines(4);input.setTextSize(16);
         input.setText(Core.from(new File(core.home,"draft.json")).optString("text",""));body.addView(input);
         CheckBox fast=new CheckBox(activity),slow=new CheckBox(activity),video=new CheckBox(activity);
         fast.setText("快女声");slow.setText("慢男声");video.setText("同时生成逐词高亮 MP4");
@@ -317,20 +323,20 @@ final class BasicPlayer {
             core.launch(new JSONObject().put("text",text).put("video",video.isChecked()).put("want",want));
             works();
         });
-        label(body,"原文和生成文件保存在“作品”，生成期间请保持应用在前台。",14,MUTED,false);
+        label(body,"原文和生成文件保存在“作品”，生成期间请保持应用在前台。",14,secondary,false);
     }
     void works()throws Exception{
         reset("works");
-        label(body,"我的作品",21,NAVY,true);
+        label(body,"我的作品",21,textColor,true);
         java.util.List<JSONObject> list=core.items();
-        if(list.isEmpty())label(body,"在“朗读”里粘贴英文，生成第一篇作品。",15,MUTED,false);
+        if(list.isEmpty())label(body,"在“朗读”里粘贴英文，生成第一篇作品。",15,secondary,false);
         state=core.state(null);
         for(JSONObject m:list){
             String id=m.getString("id");
             JSONArray archived=state.optJSONArray("hide:"+id);
             if(archived!=null&&archived.optBoolean(1))continue;
-            label(body,m.getString("title"),17,NAVY,true);
-            TextView line=label(body,m.optString("message"),14,MUTED,false);
+            label(body,m.getString("title"),17,textColor,true);
+            TextView line=label(body,m.optString("message"),14,secondary,false);
             if(Core.active(m)){
                 button(row(body),"暂停",true,()->core.api("cancel",new JSONObject().put("id",id)));
                 watch(id,line,generation);
@@ -357,13 +363,32 @@ final class BasicPlayer {
             line.setText(m.optInt("progress")+"%   "+m.optString("message"));watch(id,line,round);
         }),1100);
     }
+    void refreshTheme(){
+        if(closed||dark==activity.darkTheme())return;
+        call(()->{
+            if("editor".equals(page)&&draftInput!=null){
+                JSONObject draft=Core.from(new File(core.home,"draft.json"));
+                core.api("draft",draft.put("text",draftInput.getText().toString()));
+            }
+            activity.recreate();
+        });
+    }
     void settings()throws Exception{
         stop();
         String version=core.updates.action("status").getString("current");
         AlertDialog sheet=new AlertDialog.Builder(activity).create();
         LinearLayout content=column();content.setPadding(dp(15),dp(15),dp(15),dp(15));
-        label(content,"设置",22,NAVY,true);
-        label(content,"听读  ·  Android 基础模式  ·  v"+version,14,MUTED,false);
+        label(content,"设置",22,textColor,true);
+        label(content,"听读  ·  Android 基础模式  ·  v"+version,14,secondary,false);
+        button(row(content),"外观  ·  "+(dark?"深色":"浅色"),true,()->{
+            new AlertDialog.Builder(activity).setTitle("外观").setItems(new String[]{"深色","浅色","跟随系统"},(d,i)->call(()->{
+                JSONArray value=core.state(null).optJSONArray("prefs");
+                JSONObject prefs=value==null?null:value.optJSONObject(1);
+                if(prefs==null)prefs=new JSONObject();
+                set("prefs",prefs.put("theme",new String[]{"dark","light","auto"}[i]));
+                sheet.dismiss();refreshTheme();
+            })).show();
+        });
         button(row(content),"同步学习数据",true,()->{sheet.dismiss();sync();});
         button(row(content),"检查更新",true,()->{sheet.dismiss();updates();});
         button(row(content),"下载源",true,this::showSources);
@@ -390,12 +415,12 @@ final class BasicPlayer {
         AlertDialog dialog=new AlertDialog.Builder(activity).create();
         LinearLayout pane=column();pane.setPadding(dp(13),dp(11),dp(13),dp(11));
         ScrollView content=new ScrollView(activity);content.addView(pane);dialog.setView(content);
-        label(pane,"软件更新",21,NAVY,true);
-        TextView state=label(pane,"",15,NAVY,false);
+        label(pane,"软件更新",21,textColor,true);
+        TextView state=label(pane,"",15,textColor,false);
         ProgressBar bar=new ProgressBar(activity,null,android.R.attr.progressBarStyleHorizontal);
         bar.setMax(100);pane.addView(bar);
-        TextView speed=label(pane,"",14,GREEN,false);
-        TextView route=label(pane,"",14,MUTED,false);
+        TextView speed=label(pane,"",14,textColor,false);
+        TextView route=label(pane,"",14,secondary,false);
         Button change=button(row(pane),"选择下载源",true,this::showSources);
         Button start=button(row(pane),"",true,()->{});
         Button export=button(row(pane),"保存 APK",true,()->core.updates.action("export"));
@@ -451,8 +476,8 @@ final class BasicPlayer {
         AlertDialog dialog=new AlertDialog.Builder(activity).create();
         LinearLayout pane=column();pane.setPadding(dp(14),dp(12),dp(14),dp(10));
         ScrollView container=new ScrollView(activity);container.addView(pane);dialog.setView(container);
-        label(pane,"下载源",20,NAVY,true);
-        label(pane,"点选线路后保留进度。测速只读取公开安装包的少量数据。",13,MUTED,false);
+        label(pane,"下载源",20,textColor,true);
+        label(pane,"点选线路后保留进度。测速只读取公开安装包的少量数据。",13,secondary,false);
         LinearLayout list=column();pane.addView(list);
         Button test=button(row(pane),"测速",true,()->core.updates.action("test"));
         button(row(pane),"返回",true,dialog::dismiss);dialog.show();
@@ -475,7 +500,7 @@ final class BasicPlayer {
                         Button option=button(row(list),(selected?"✓  ":"")+sourceLabel(id)+note,true,()->{
                             core.updates.action("source",new JSONObject().put("source",id));dialog.dismiss();
                         });
-                        if(selected){option.setBackground(bg(GREEN));option.setTextColor(Color.WHITE);}
+                        if(selected){option.setBackground(bg(textColor));option.setTextColor(base);}
                     }
                 });
                 main.postDelayed(this,700);

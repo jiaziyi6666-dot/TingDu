@@ -41,7 +41,7 @@ Windows 和 Android 从 1.1.0 起都提供「检查更新」。1.1.0 和 1.1.1 �
 | TingDu-Windows-x64.zip | 全新安装或完整更新 |
 | TingDu-Windows-core.zip | 已有软件自动复用资源，只供应用内下载 |
 | TingDu-Android.apk | 供已有客户端识别的签名安卓包 |
-| TingDu-Android-版本号.apk | 手动安装包，必须与上一项逐字节相同，例如 TingDu-Android-1.3.1.apk |
+| TingDu-Android-版本号.apk | 手动安装包，必须与上一项逐字节相同，例如 TingDu-Android-1.4.0.apk |
 | TingDu-update.json | 应用内读取的版本、更新说明、附件大小和 SHA-256，含独立签名 |
 | SHA256SUMS.txt | 其余八个文件的校验值 |
 | TingDu-Guide.pdf | 使用指南 |

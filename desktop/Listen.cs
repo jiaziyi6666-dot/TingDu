@@ -42,6 +42,18 @@ namespace ReadAlong {
  }
  class MainForm:Form {
   WebView2 web;
+  [DllImport("dwmapi.dll")]
+  static extern int DwmSetWindowAttribute(IntPtr handle,int attribute,ref int value,int size);
+  void ApplyTheme(bool dark){
+   BackColor=dark?Color.FromArgb(25,25,25):Color.White;
+   label.ForeColor=dark?Color.FromArgb(237,237,237):Color.FromArgb(37,37,37);
+   if(web!=null)web.DefaultBackgroundColor=BackColor;
+   if(!IsHandleCreated||Environment.OSVersion.Platform!=PlatformID.Win32NT)return;
+   try{
+    int mode=dark?1:0;
+    DwmSetWindowAttribute(Handle,20,ref mode,sizeof(int));
+   }catch(DllNotFoundException){}catch(EntryPointNotFoundException){}
+  }
   Process proc;
   bool allowClose=false;
   bool closing=false;
@@ -53,7 +65,7 @@ namespace ReadAlong {
    Size=new Size(Math.Min(1360,Screen.PrimaryScreen.WorkingArea.Width),Math.Min(940,Screen.PrimaryScreen.WorkingArea.Height));
    MinimumSize=new Size(460,600);
    StartPosition=FormStartPosition.CenterScreen;
-   BackColor=Color.FromArgb(246,247,243);
+   ApplyTheme(true);HandleCreated+=(o,a)=>ApplyTheme(true);
    Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
    label.Text="正在打开听读…";label.Dock=DockStyle.Fill;label.TextAlign=ContentAlignment.MiddleCenter;
    label.Font=new Font("Microsoft YaHei UI",14);
@@ -76,9 +88,14 @@ namespace ReadAlong {
     address=await proc.StandardOutput.ReadLineAsync();
     if(address==null||!address.StartsWith("http://127.0.0.1:"))throw new Exception("本地程序没有成功启动。\n"+err.ToString());
     var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(fileRoot,"界面缓存"),new CoreWebView2EnvironmentOptions("--no-first-run"));
-    web=new WebView2();web.Dock=DockStyle.Fill;Controls.Add(web);web.BringToFront();
+    web=new WebView2();web.DefaultBackgroundColor=BackColor;web.Dock=DockStyle.Fill;Controls.Add(web);web.BringToFront();
     await web.EnsureCoreWebView2Async(env);
     var w=web.CoreWebView2;
+    w.WebMessageReceived+=(o,a)=>{
+     if(!a.Source.StartsWith(address,StringComparison.Ordinal))return;
+     if(a.WebMessageAsJson=="\"theme-light\"")ApplyTheme(false);
+     if(a.WebMessageAsJson=="\"theme-dark\"")ApplyTheme(true);
+    };
     w.Settings.AreDevToolsEnabled=false;w.Settings.IsStatusBarEnabled=false;w.Settings.AreDefaultContextMenusEnabled=true;
     w.Settings.IsZoomControlEnabled=true;
     w.NavigationStarting+=(o,a)=>{if(!a.Uri.StartsWith(address,StringComparison.Ordinal)&&a.Uri!="about:blank")a.Cancel=true;};
@@ -130,4 +147,3 @@ namespace ReadAlong {
   }
  }
 }
-
