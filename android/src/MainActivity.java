@@ -13,6 +13,45 @@ import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
  WebView web;
+ FrameLayout viewport;
+ boolean followsSystem(){
+  return (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+      ==android.content.res.Configuration.UI_MODE_NIGHT_YES;
+ }
+ boolean darkTheme(){
+  try{
+   org.json.JSONArray pair=app.state(null).optJSONArray("prefs");
+   org.json.JSONObject prefs=pair==null?null:pair.optJSONObject(1);
+   String choice=prefs==null?"dark":prefs.optString("theme","dark");
+   return "auto".equals(choice)?followsSystem():!"light".equals(choice);
+  }catch(Exception ignored){return true;}
+ }
+ private void surface(boolean dark){
+  if(isFinishing()||isDestroyed())return;
+  int color=dark?Color.rgb(25,25,25):Color.WHITE;
+  if(viewport!=null)viewport.setBackgroundColor(color);
+  if(web!=null)web.setBackgroundColor(color);
+  Window win=getWindow();
+  if(win.peekDecorView()==null)return;
+  win.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(color));
+  if(Build.VERSION.SDK_INT<35){
+   win.setStatusBarColor(color);win.setNavigationBarColor(color);
+  }
+  if(Build.VERSION.SDK_INT>=30){
+   WindowInsetsController bars=win.getInsetsController();
+   int icons=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+   if(bars!=null)bars.setSystemBarsAppearance(dark?0:icons,icons);
+  }else{
+   View root=win.getDecorView();
+   int icons=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+   root.setSystemUiVisibility((root.getSystemUiVisibility()&~icons)|(dark?0:icons));
+  }
+ }
+ @Override public void onConfigurationChanged(android.content.res.Configuration next){
+  super.onConfigurationChanged(next);
+  if(web!=null)web.evaluateJavascript("if(window.systemAppearanceChanged)window.systemAppearanceChanged()",null);
+  else if(basic!=null)basic.refreshTheme();
+ }
  BasicPlayer basic;
  static volatile Core app;
  ValueCallback<Uri[]> filePicker;
@@ -23,16 +62,14 @@ public class MainActivity extends Activity {
   try{
    if(app==null)app=new Core(getApplicationContext());
    app.updates.attach(this);
+   boolean dark=darkTheme();
+   setTheme(dark?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);
    if(needsBasicProvider()){openBasic();return;}
    try{web=new WebView(this);}
    catch(RuntimeException|LinkageError e){openBasic();return;}
-   getWindow().setStatusBarColor(Color.WHITE);
-   getWindow().setNavigationBarColor(Color.WHITE);
-   getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
    // WebView manages its own scrollable viewport and can ignore its padding.
    // Inset its parent so that fixed HTML navigation clears the system bars.
-   FrameLayout viewport=new FrameLayout(this);
-   viewport.setBackgroundColor(Color.WHITE);
+   viewport=new FrameLayout(this);
    viewport.addView(web,new FrameLayout.LayoutParams(-1,-1));
    if(Build.VERSION.SDK_INT>=35){
     getWindow().setDecorFitsSystemWindows(false);
@@ -42,7 +79,7 @@ public class MainActivity extends Activity {
       return WindowInsets.CONSUMED;
     });
    }
-   setContentView(viewport);viewport.requestApplyInsets();
+   setContentView(viewport);surface(dark);viewport.requestApplyInsets();
    base=app.base;
    WebSettings prefs=web.getSettings();
    prefs.setJavaScriptEnabled(true);prefs.setAllowFileAccess(false);prefs.setAllowContentAccess(false);
@@ -101,6 +138,7 @@ public class MainActivity extends Activity {
    }
    try{
     basic=new BasicPlayer(this,app);
+    surface(basic.dark);
     getWindow().getDecorView().postDelayed(new Runnable(){public void run(){
       if(basic!=null&&!isDestroyed()){
        getWindow().getDecorView().setKeepScreenOn(app.busy()||app.sync.busy()||app.updates.busy());
@@ -112,6 +150,8 @@ public class MainActivity extends Activity {
    }
  }
  public class Saver {
+   @JavascriptInterface public boolean systemDark(){return followsSystem();}
+   @JavascriptInterface public void appearance(boolean dark){runOnUiThread(()->surface(dark));}
    @JavascriptInterface public void save(String path,String name){
      if(!Core.mediaName(path))return;
      runOnUiThread(()->{

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+ <style name="TingDu" parent="@android:style/Theme.Material.NoActionBar">
+  <item name="android:windowBackground">#191919</item>
+  <item name="android:statusBarColor">#191919</item>
+  <item name="android:navigationBarColor">#191919</item>
+  <item name="android:colorAccent">#e8e8e8</item>
+ </style>
+</resources>
